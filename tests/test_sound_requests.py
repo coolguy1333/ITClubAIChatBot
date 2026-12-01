@@ -186,3 +186,21 @@ class SoundsAreLogged(unittest.TestCase):
                 row = json.loads((Path(d) / "h.jsonl").read_text())
         self.assertEqual((row["key"], row["source"], row["sound"]), ("voice:1", "sound_random", "Sad Trombone"))
         self.assertIn("Sad Trombone", row["reply"])
+
+
+@unittest.skipUnless(HAVE_DEPS, "discord.py / voice deps missing")
+class RepeatsAreSwapped(unittest.TestCase):
+    def run_(self, coro):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return asyncio.run(coro)
+
+    def test_a_name_the_ai_just_used_plays_a_popular_sound_instead(self):
+        bot, guild, _ = make_bot_and_guild(self, lambda c: c["discord"].update(useSoundboard=False))
+        clip = (myinstants.Instant("Gimme a break", "/media/sounds/g.mp3"), "/cache/g.mp3")
+        pop = [myinstants.Instant("Bruh", "/media/sounds/bruh.mp3")]
+        with mock.patch.object(myinstants, "fetch", return_value=clip), \
+                mock.patch.object(myinstants, "popular", return_value=pop), \
+                mock.patch.object(myinstants, "download", return_value="/cache/bruh.mp3"):
+            first = self.run_(bot.play_auto_sound(guild, "gimme a break"))
+            second = self.run_(bot.play_auto_sound(guild, "gimme a break"))
+        self.assertEqual((first, second), ("/cache/g.mp3", "/cache/bruh.mp3"))

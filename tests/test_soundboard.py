@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import io
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,7 @@ import ai
 try:
     import discord  # noqa: F401
     import discord_bot
+    import voice
     HAVE_DEPS = True
 except Exception:          # discord.py / voice deps not installed
     HAVE_DEPS = False
@@ -417,6 +419,8 @@ class StarSounds(unittest.TestCase):
     def test_actions_are_dropped_not_played(self):
         self.assertEqual(self.tag("*nudges Sam to make them sweat a bit* nah"), ("nah", None, None))
         self.assertEqual(self.tag("lol *rolls eyes* ok"), ("lol ok", None, None))
+        self.assertEqual(self.tag("ok *face with rolled eyes emoji*"), ("ok", None, None))
+        self.assertEqual(self.tag('ok *fetch_url {"url": "https://x.com/"}*'), ("ok", None, None))
         self.assertEqual(self.tag("*bad to the bone riff* yeah"), ("yeah", 0, "bad to the bone riff"))
 
     def test_bold_and_maths_are_left_alone(self):
@@ -427,3 +431,51 @@ class StarSounds(unittest.TestCase):
         import random
         notes = {ai.sound_note(["airhorn", "cricket", ai.MYINSTANTS], random.Random(i)) for i in range(8)}
         self.assertGreater(len(notes), 1)
+
+
+class SeveralSounds(unittest.TestCase):
+    def test_up_to_three_sounds_keep_their_spots(self):
+        text, names = ai.mark_sound_tags("*cricket* you tried *vine boom* lol *bruh* ok *airhorn*", stars=True)
+        clean, placed = ai.unmark_sounds(text, names)
+        self.assertEqual(clean, "you tried lol ok")
+        self.assertEqual(placed, [("cricket", 0), ("vine boom", 9), ("bruh", 13)])   # the 4th is dropped
+        self.assertEqual(ai.with_sounds(clean, placed), "*cricket* you tried *vine boom* lol *bruh* ok")
+
+    def test_a_sound_cut_out_with_an_offer_plays_at_the_end(self):
+        text, names = ai.mark_sound_tags("lol *bruh* anything else I can do?", stars=True)
+        clean, placed = ai.unmark_sounds(ai.strip_offers(text), names)
+        self.assertEqual(placed[0][0], "bruh")
+
+    def test_note_lists_recent_sounds_and_avoids_them_as_examples(self):
+        import random
+        names = ai.SoundNames(["airhorn", ai.MYINSTANTS])
+        names.recent = ["sad trombone", "airhorn"]
+        for i in range(10):
+            note = ai.sound_note(names, random.Random(i))
+            self.assertIn("used these lately, so pick different ones: sad trombone, airhorn", note)
+            examples = note.split("e.g. ", 1)[1].split(" - it plays", 1)[0]
+            self.assertNotIn("airhorn", examples)
+            self.assertNotIn("sad trombone", examples)
+
+    def test_note_has_no_other_word_in_asterisks(self):
+        note = ai.sound_note(["airhorn"])
+        self.assertEqual(len(re.findall(r"\*[^*]+\*", note)), 1)    # just the example(s) line
+        self.assertNotIn("*actions*", note)
+
+
+class SpeakSeveral(unittest.TestCase):
+    def test_each_sound_is_queued_at_its_spot(self):
+        if not HAVE_DEPS:
+            self.skipTest("voice deps missing")
+        vm = voice.VoiceManager.__new__(voice.VoiceManager)
+        import queue
+        vm._tts_queue, vm.play_sound = queue.Queue(), object()
+        reply = ai.Reply("you tried lol ok")
+        reply.sounds = [("cricket", 0), ("vine boom", 9), ("bruh", None)]
+        vc = mock.Mock(is_connected=lambda: True)
+        vm.speak(vc, reply)
+        items = []
+        while not vm._tts_queue.empty():
+            x, _ = vm._tts_queue.get()
+            items.append(f"*{x.name}*" if isinstance(x, voice.SoundCue) else x)
+        self.assertEqual(items, ["*cricket*", "you tried", "*vine boom*", "lol ok", "*bruh*"])

@@ -16,6 +16,7 @@ query_of() picks the search words out of that name.
 
 import html
 import os
+import random
 import re
 import tempfile
 import threading
@@ -190,9 +191,33 @@ def best_match(query, results):
     return best if score(best) * 2 > len(words) else None     # most of the words
 
 
-def fetch(what, folder=None):
-    """(Instant, local file) for a sound path or the best search result.
-    Raises LookupError when a search finds nothing."""
+_recent = []          # paths fetched lately (newest last) - varied picks avoid them
+RECENT_PATHS = 30
+VARY_FROM = 6         # a varied pick is one of this many best-matching results
+
+
+def good_matches(query, results):
+    """The results whose titles have the most of the searched words (as
+    best_match counts them), in site order - the clips that really are what
+    was asked for."""
+    best = best_match(query, results)
+    if best is None:
+        return []
+    words = set(_WORD_RE.findall(query.lower()))
+    words = (words - _FILLER) or words
+    def score(instant):
+        title = instant.name.lower()
+        tokens = set(_WORD_RE.findall(title))
+        return sum(w in tokens or (len(w) > 3 and w in title) for w in words)
+    top = score(best)
+    return [r for r in results if score(r) == top]
+
+
+def fetch(what, folder=None, vary=False):
+    """(Instant, local file) for a sound path or the best search result -
+    with `vary`, a random one of the best few that wasn't played lately, so
+    the same name doesn't always give the same clip. Raises LookupError
+    when a search finds nothing."""
     what = (what or "").strip()
     if is_sound_path(what):
         instant = Instant(what.rsplit("/", 1)[-1].rsplit(".", 1)[0], what)
@@ -203,4 +228,13 @@ def fetch(what, folder=None):
         instant = best_match(what, results)
         if instant is None:
             raise LookupError(f"no MyInstants sound titled like {what!r}")
+        if vary:
+            pool = good_matches(what, results)[:VARY_FROM]
+            fresh = [r for r in pool if r.path not in _recent] or pool
+            instant = random.choice(fresh)
+    with _lock:
+        if instant.path in _recent:
+            _recent.remove(instant.path)
+        _recent.append(instant.path)
+        del _recent[:-RECENT_PATHS]
     return instant, download(instant.path, folder)

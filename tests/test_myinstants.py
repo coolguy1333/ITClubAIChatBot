@@ -216,7 +216,7 @@ class SoundNote(unittest.TestCase):
     def test_requests_always_honoured(self):
         note = ai.sound_note(["airhorn", ai.MYINSTANTS])
         self.assertIn("When someone asks for a sound, always play it", note)
-        self.assertIn("one reply in three", note)
+        self.assertIn("in most replies", note)
 
     def test_cooling_down_means_requests_only(self):
         names = ai.SoundNames(["airhorn", ai.MYINSTANTS])
@@ -224,7 +224,7 @@ class SoundNote(unittest.TestCase):
         note = ai.sound_note(names)
         self.assertIn("always play it", note)
         self.assertIn("don't add one on your own right now", note)
-        self.assertNotIn("one reply in three", note)
+        self.assertNotIn("in most replies", note)
 
     def test_discord_sounds_and_myinstants(self):
         note = ai.sound_note(["airhorn", ai.MYINSTANTS])
@@ -263,7 +263,7 @@ class AutoPick(unittest.TestCase):
         with mock.patch.object(myinstants, "fetch", return_value=clip) as fetch:
             self.assertEqual(self.run_(bot.play_auto_sound(guild, "myinstants: vine boom")),
                              "/cache/vine-boom.mp3")
-        fetch.assert_called_once_with("vine boom")
+        fetch.assert_called_once_with("vine boom", None, True)   # the AI's picks vary
         channel.send_sound.assert_not_awaited()          # not Discord's soundboard
         self.assertTrue(self.run_(bot.auto_sound_names(guild)).requests_only)
 
@@ -279,7 +279,7 @@ class AutoPick(unittest.TestCase):
         with mock.patch.object(myinstants, "fetch", return_value=clip) as fetch:
             self.assertEqual(self.run_(bot.play_auto_sound(guild, "vine boom")), "/cache/vine-boom.mp3")
             self.assertIsNone(self.run_(bot.play_auto_sound(guild, "airhorn")))   # on the soundboard
-        fetch.assert_called_once_with("vine boom")
+        fetch.assert_called_once_with("vine boom", None, True)
         self.assertEqual(channel.send_sound.await_args.args[0].name, "airhorn")
 
     def test_command_registered_with_autocomplete(self):
@@ -398,3 +398,25 @@ class TagFalseMatches(unittest.TestCase):
         self.assertEqual(ai.mark_sound_tag("lol [my instants: vine boom]")[1], "myinstants: vine boom")
         self.assertEqual(ai.mark_sound_tag("lol [myinstants vine boom]")[1], "myinstants: vine boom")
         self.assertEqual(ai.mark_sound_tag("lol [my instants vine boom]")[1], "myinstants: vine boom")
+
+
+class VariedPicks(unittest.TestCase):
+    RESULTS = [myinstants.Instant("Sad Trombone", "/media/sounds/a.mp3"),
+               myinstants.Instant("sad trombone fail", "/media/sounds/b.mp3"),
+               myinstants.Instant("Sad Trombone (loud)", "/media/sounds/c.mp3"),
+               myinstants.Instant("Price is right lose", "/media/sounds/d.mp3")]
+
+    def setUp(self):
+        myinstants._recent.clear()
+
+    def test_varied_picks_rotate_through_the_matching_clips(self):
+        with mock.patch.object(myinstants, "search", return_value=self.RESULTS), \
+                mock.patch.object(myinstants, "download", side_effect=lambda p, f=None: p):
+            got = {myinstants.fetch("sad trombone", vary=True)[0].path for _ in range(3)}
+        self.assertEqual(got, {"/media/sounds/a.mp3", "/media/sounds/b.mp3", "/media/sounds/c.mp3"})
+
+    def test_requests_still_get_the_best_match(self):
+        with mock.patch.object(myinstants, "search", return_value=self.RESULTS), \
+                mock.patch.object(myinstants, "download", side_effect=lambda p, f=None: p):
+            got = {myinstants.fetch("sad trombone")[0].path for _ in range(3)}
+        self.assertEqual(got, {"/media/sounds/a.mp3"})

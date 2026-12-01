@@ -587,22 +587,28 @@ class VoiceManager:
 
     # ---- TTS out ----
     def speak(self, vc, text):
-        """Queue text to be spoken into the voice channel. A reply carrying a
-        soundboard pick (ai.Reply .sound / .sound_at) gets the sound queued at
-        its spot: Steve speaks up to there, plays it, then says the rest -
-        usually that's simply after he's finished talking."""
+        """Queue text to be spoken into the voice channel. A reply carrying
+        sound picks (ai.Reply .sounds: (name, index or None) each) gets each
+        sound queued at its spot: Steve speaks up to there, plays it, then
+        carries on - a sound at None plays after he's finished talking."""
         if not (vc and vc.is_connected()):
             return
-        if not getattr(text, "sound", None) or not self.play_sound:
-            self._tts_queue.put((str(text), vc))
+        s = str(text)
+        sounds = list(getattr(text, "sounds", ()) or ())
+        if not sounds and getattr(text, "sound", None):
+            sounds = [(text.sound, text.sound_at)]
+        if not sounds or not self.play_sound:
+            self._tts_queue.put((s, vc))
             return
-        at = text.sound_at if text.sound_at is not None else len(text)
-        before, after = text[:at].strip(), text[at:].strip()
-        if before:
-            self._tts_queue.put((before, vc))
-        self._tts_queue.put((SoundCue(text.sound, pause=SOUND_GAP if after else 0), vc))
-        if after:
-            self._tts_queue.put((after, vc))
+        pos = 0
+        for name, at in sorted(sounds, key=lambda p: len(s) if p[1] is None else p[1]):
+            at = len(s) if at is None else max(at, pos)
+            if s[pos:at].strip():
+                self._tts_queue.put((s[pos:at].strip(), vc))
+            pos = at
+            self._tts_queue.put((SoundCue(name, pause=SOUND_GAP if s[pos:].strip() else 0), vc))
+        if s[pos:].strip():
+            self._tts_queue.put((s[pos:].strip(), vc))
 
     def queue_clip(self, vc, path):
         """Queue a sound clip to play through Steve's voice connection after
