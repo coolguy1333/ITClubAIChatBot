@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.6.0...v1.6.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* play requested sounds without relying on the AI's sound tag ([c278c22](https://github.com/coolguy1333/ITClubAIChatBot/commit/c278c223ecf7ce366879b1d914216b86f6721f9c))
+* play requested sounds without relying on the AI's sound tag ([4b71445](https://github.com/coolguy1333/ITClubAIChatBot/commit/4b71445e26d5d611e5841413f3c74e5ef70f284a))
+
 ## [1.6.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.5.0...v1.6.0) (2026-12-01)
 
 
