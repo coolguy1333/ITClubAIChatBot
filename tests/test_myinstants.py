@@ -180,7 +180,14 @@ class BestMatch(unittest.TestCase):
         results = [myinstants.Instant("DJ Airhorn", "/media/sounds/a.mp3"),
                    myinstants.Instant("airhorn", "/media/sounds/b.mp3")]
         self.assertEqual(myinstants.best_match("airhorn", results).name, "DJ Airhorn")
-        self.assertEqual(myinstants.best_match("zzz", results).name, "DJ Airhorn")
+
+    def test_no_real_title_match_is_no_match(self):
+        results = [myinstants.Instant("If u have what it takes. Fun fair soundboard", "/media/sounds/a.mp3")]
+        self.assertIsNone(myinstants.best_match("makes fun of it", results))
+        self.assertIsNone(myinstants.best_match("zzz", results))
+        with mock.patch.object(myinstants, "search", return_value=results):
+            with self.assertRaises(LookupError):
+                myinstants.fetch("makes fun of it")
 
 
 class TagVariants(unittest.TestCase):
