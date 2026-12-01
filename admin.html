@@ -316,7 +316,7 @@
       <div class="checkline"><input type="checkbox" id="discord_respondToName"><label for="discord_respondToName">Respond when "steve" is said</label></div>
       <div class="checkline"><input type="checkbox" id="discord_replyToAllDMs"><label for="discord_replyToAllDMs">Reply to DMs from anyone <span class="hint">(off = only the officer's DMs)</span></label></div>
       <div class="checkline"><input type="checkbox" id="discord_speakTextRepliesInVoice"><label for="discord_speakTextRepliesInVoice">Speak text-channel replies aloud in voice <span class="hint">(off = voice only speaks actual voice-call replies)</span></label></div>
-      <div class="checkline"><input type="checkbox" id="discord_autoSoundboard"><label for="discord_autoSoundboard">Let Steve play soundboard sounds on his own <span class="hint">(while he's in voice, when a sound fits his reply)</span></label></div>
+      <div class="checkline"><input type="checkbox" id="discord_autoSoundboard"><label for="discord_autoSoundboard">Let Steve add sound effects to his replies <span class="hint">(while he's in voice he works a sound into what he says - MyInstants, plus the Discord soundboard if that's on; off = he only plays sounds when asked)</span></label></div>
       <div class="checkline"><input type="checkbox" id="discord_randomSoundboard"><label for="discord_randomSoundboard">Play a random sound effect every so often <span class="hint">(while he's in voice with people: soundboard sounds, plus popular MyInstants ones if those are on — set how often below)</span></label></div>
       <div class="checkline"><input type="checkbox" id="discord_useSoundboard"><label for="discord_useSoundboard">Use Discord soundboard sounds <span class="hint">(off = only MyInstants sounds, for the AI, requests and random sounds)</span></label></div>
       <div class="checkline"><input type="checkbox" id="discord_myInstants"><label for="discord_myInstants">Let Steve use MyInstants sounds too <span class="hint">(any sound from myinstants.com, played through his own voice — needs ffmpeg)</span></label></div>
@@ -327,7 +327,7 @@
         <input type="number" id="discord_replyCooldownSeconds">
       </div>
       <div>
-        <label>Soundboard cooldown (seconds)</label>
+        <label>Sound effect cooldown (seconds) <span class="hint">(at most one sound he adds on his own per server this often; 0 = no limit)</span></label>
         <input type="number" id="discord_soundboardCooldownSeconds">
       </div>
       <div>
