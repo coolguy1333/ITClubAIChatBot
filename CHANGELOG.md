@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.8.1...v1.9.0) (2026-12-01)
+
+
+### Features
+
+* log every sound Steve plays, and keep memory notes from calling him a bot ([07b4af8](https://github.com/coolguy1333/ITClubAIChatBot/commit/07b4af86ab222d550d8032a05ca97f596bc2c8e6))
+* log every sound Steve plays, and keep memory notes from calling him a bot ([7e02180](https://github.com/coolguy1333/ITClubAIChatBot/commit/7e021803e989929be8fb107b836bfa414a65608a))
+
 ## [1.8.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.8.0...v1.8.1) (2026-12-01)
 
 
