@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.6.1...v1.7.0) (2026-12-01)
+
+
+### Features
+
+* offer womp womp among the example meme sounds ([8ef0f17](https://github.com/coolguy1333/ITClubAIChatBot/commit/8ef0f17b5091888ce949dfd014428ba6c8157ca6))
+* weave sounds into what Steve says and keep him in character ([5ceedaf](https://github.com/coolguy1333/ITClubAIChatBot/commit/5ceedaffe6fee428efb2cd94084d3568f535034c))
+* weave sounds into what Steve says and keep him in character ([621df6b](https://github.com/coolguy1333/ITClubAIChatBot/commit/621df6b491a2ebab5d09032136ce93e48afbcb70))
+
 ## [1.6.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.6.0...v1.6.1) (2026-12-01)
 
 
