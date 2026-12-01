@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.7.1...v1.8.0) (2026-12-01)
+
+
+### Features
+
+* discord.useSoundboard switch for MyInstants-only sounds ([172346b](https://github.com/coolguy1333/ITClubAIChatBot/commit/172346b9ccbd1e903e02b46cd7cde51b92dcf6a5))
+* discord.useSoundboard switch for MyInstants-only sounds ([49eb367](https://github.com/coolguy1333/ITClubAIChatBot/commit/49eb367627a50b7149ee2f14a32a622774e84d97))
+
 ## [1.7.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.7.0...v1.7.1) (2026-12-01)
 
 
