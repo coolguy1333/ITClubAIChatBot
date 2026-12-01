@@ -34,12 +34,17 @@ from state import BASE, channel_ids, key_parts, load_config, server_prompt
 
 DEFAULT_CLAUDE_MODEL = "claude-haiku-4-5-20251001"
 MEMORY_PATH = BASE / "memory.json"
+# The notes go back into Steve's own prompt as his memory, so they must not
+# call him a bot/assistant or describe his tone: a small model then acts like
+# one ("just a tool, asking questions for its job") and drifts off its persona.
 SUMMARY_PROMPT = (
-    "You keep the long-term memory of Steve, a Discord bot, for ONE conversation. Merge the "
-    "earlier memory notes and the new messages into updated notes of at most {words} words. "
-    "Keep: who's who (names), what people said about themselves, preferences, running jokes, "
-    "ongoing projects and questions, and what was decided or answered. Drop greetings and "
-    "filler. Write plain, dense notes with no preamble.")
+    "You keep notes for one ongoing group conversation, so it can be picked up later. Merge the "
+    "earlier notes and the new messages into updated notes of at most {words} words. Note facts "
+    "about the PEOPLE talking: who's who (names), what they said about themselves, what they did or "
+    "asked for, running jokes, ongoing projects and questions, and what was decided or answered. "
+    "Never describe how Steve talks, his tone, mood or attitude, and never call him a bot, AI or "
+    "assistant - he's just Steve. Drop greetings and filler. Write plain, dense notes with no "
+    "preamble and no copied chat lines.")
 USAGE_PATH = BASE / "claude_usage.json"
 _usage_lock = threading.Lock()
 # USD per million tokens (input, output) for prompts up to 100K tokens; used
@@ -327,10 +332,10 @@ HISTORY_PATH = BASE / "chat_history.jsonl"
 _log_lock = threading.Lock()
 
 
-def log_chat(key, source, user, msg, reply):
+def log_chat(key, source, user, msg, reply, **extra):
     entry = {
         "ts": datetime.now().isoformat(timespec="seconds"),
-        "key": key, "source": source, "user": user, "msg": msg, "reply": reply,
+        "key": key, "source": source, "user": user, "msg": msg, "reply": reply, **extra,
     }
     try:
         with _log_lock:
@@ -338,6 +343,14 @@ def log_chat(key, source, user, msg, reply):
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception as e:
         print(f"[ai] chat log error: {e}")
+
+
+def log_sound(guild_id, how, user, asked, played):
+    """Record a sound Steve played in the activity log (chat_history.jsonl),
+    so the admin UI's Recent conversations shows it: `how` is auto (he added
+    it to a reply), request (someone asked), random, or command (a slash
+    command); `asked` is what was asked for or picked, `played` the sound."""
+    log_chat(f"voice:{guild_id}", f"sound_{how}", user, asked or "", f"\U0001F50A {played}", sound=played)
 
 
 class Brain:
@@ -475,7 +488,9 @@ class Brain:
         money past the spend guard."""
         words = int(ai_cfg.get("summaryWords", 250))
         system = SUMMARY_PROMPT.format(words=words)
-        convo = "\n".join(f"{m['role']}: {m['content'][:1500]}" for m in messages)
+        # Steve's lines as "Steve:", not "assistant:" (people's lines already say who's talking)
+        convo = "\n".join((f"Steve: {m['content'][:1500]}" if m["role"] == "assistant"
+                           else m["content"][:1500]) for m in messages)
         user = (f"Earlier memory notes:\n{old_summary or '(none yet)'}\n\n"
                 f"New messages:\n{convo}\n\nWrite the updated memory notes.")
         text = None
