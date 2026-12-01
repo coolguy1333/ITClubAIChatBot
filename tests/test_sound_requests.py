@@ -132,3 +132,23 @@ class VoiceSkipsTheAI(unittest.IsolatedAsyncioTestCase):
             await vm._reply("Homie", "play zzz", mock.Mock(), 0)
         vm.brain.ask.assert_not_awaited()
         vm.speak.assert_called_once()
+
+
+@unittest.skipUnless(HAVE_DEPS, "discord.py / voice deps missing")
+class MyInstantsOnly(unittest.TestCase):
+    def run_(self, coro):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return asyncio.run(coro)
+
+    def test_soundboard_off_means_everything_comes_from_myinstants(self):
+        bot, guild, channel = make_bot_and_guild(self, lambda c: c["discord"].update(useSoundboard=False))
+        bot.voice_mgr.queue_clip = mock.Mock()
+        # the AI is only offered MyInstants
+        self.assertEqual(self.run_(bot.auto_sound_names(guild)), ["myinstants:"])
+        clip = (myinstants.Instant("DJ AIRHORN", "/media/sounds/airhorn.mp3"), "/cache/airhorn.mp3")
+        with mock.patch.object(myinstants, "fetch", return_value=clip) as fetch:
+            played, _ = self.run_(bot.handle_sound_request(guild, "play the airhorn"))   # on the soundboard
+            self.assertEqual(self.run_(bot.play_auto_sound(guild, "airhorn")), "/cache/airhorn.mp3")
+        self.assertEqual(played, "DJ AIRHORN")
+        self.assertEqual(fetch.call_count, 2)
+        channel.send_sound.assert_not_awaited()

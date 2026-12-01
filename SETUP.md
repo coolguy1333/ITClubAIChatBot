@@ -96,6 +96,7 @@ DMs with the admin always work regardless of the lockdown.
 ### Soundboard
 | Field | What |
 | --- | --- |
+| `discord.useSoundboard` | `true` (default) = Discord soundboard sounds can be played; `false` = only MyInstants sounds, for the AI, requests and random sounds |
 | `discord.autoSoundboard` | `true` (default) = while Steve is in voice, the AI may play a fitting soundboard sound with a reply on its own |
 | `discord.soundboardCooldownSeconds` | at most one sound picked **on his own** per server this often (default 30); sounds people ask for ("Steve, play the vine boom") always play |
 | `discord.randomSoundboard` | `true` = play a random sound every so often while Steve is in voice with people: half the time a soundboard sound, half the time a popular MyInstants one when `discord.myInstants` is on (default `false`; officers can also use `/randomsounds`) |
