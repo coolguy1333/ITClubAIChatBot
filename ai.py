@@ -267,7 +267,7 @@ def unmark_sound(text):
 
 
 # well-known meme sounds offered as examples when MyInstants is on
-MEME_SOUNDS = ["vine boom", "sad violin", "bruh", "emotional damage", "drum roll", "sad trombone",
+MEME_SOUNDS = ["womp womp", "vine boom", "sad violin", "bruh", "emotional damage", "drum roll", "sad trombone",
                "wow", "fart", "crowd laugh", "record scratch", "dun dun dun", "crickets"]
 
 
