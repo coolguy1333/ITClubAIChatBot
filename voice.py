@@ -337,6 +337,9 @@ class VoiceManager:
         # (async, guild + sound name)
         self.sound_names = None
         self.play_sound = None
+        # and a "play a sound" request (async, guild + text + who -> None if it
+        # isn't one, else (played name or None, message))
+        self.sound_request = None
         self._model = None
         self._model_lock = threading.Lock()
         self._parakeet = None             # (model name, loaded onnx-asr model)
@@ -553,6 +556,16 @@ class VoiceManager:
             asyncio.run_coroutine_threadsafe(self._reply(name, text, vc, started), self.loop)
 
     async def _reply(self, name, text, vc, started):
+        if self.sound_request:
+            handled = await self.sound_request(vc.guild, text, name)
+            if handled is not None:
+                played, msg = handled
+                print(f"[voice] sound request from {name}: {msg}")
+                if played is None:
+                    self.speak(vc, re.sub(r"[*🔊]", "", msg).strip())   # say why not
+                await self.broadcaster.send({"type": "steve", "source": "discord",
+                                             "user": name, "question": text, "text": msg})
+                return
         prompt = f'[{name} says in the voice call]: {text}'
         await self._set_channel_status(vc.channel, "💭 Steve is thinking...")
         t0 = time.monotonic()
