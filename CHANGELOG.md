@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.7.0...v1.7.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* keep sounds in Steve's memory and stop playing the wrong ones ([811286b](https://github.com/coolguy1333/ITClubAIChatBot/commit/811286b5ce56034584c998a5011cb04b9c5b1222))
+* keep sounds in Steve's memory and stop playing the wrong ones ([4a0628b](https://github.com/coolguy1333/ITClubAIChatBot/commit/4a0628b31599eb00bd564ef11febbbf06079a134))
+
 ## [1.7.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.6.1...v1.7.0) (2026-12-01)
 
 
