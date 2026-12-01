@@ -204,7 +204,9 @@ class AutoPlay(unittest.TestCase):
 
     def test_offers_server_and_default_sounds_when_in_voice(self):
         bot, guild, _ = self.make()
-        self.assertEqual(self.run_(bot.auto_sound_names(guild)), ["airhorn", "cricket", "myinstants:"])
+        names = self.run_(bot.auto_sound_names(guild))
+        self.assertEqual(names, ["airhorn", "cricket", "myinstants:"])
+        self.assertFalse(names.requests_only)
 
     def test_nothing_offered_when_not_in_voice_or_turned_off(self):
         bot, guild, _ = self.make(in_voice=False)
@@ -216,11 +218,13 @@ class AutoPlay(unittest.TestCase):
         bot, guild, channel = self.make()
         self.run_(bot.play_auto_sound(guild, "Airhorn"))
         self.assertEqual(channel.send_sound.await_args.args[0].id, 5)
-        # one automatic sound per cooldown: no sounds offered right after
-        self.assertIsNone(self.run_(bot.auto_sound_names(guild)))
+        # one automatic sound per cooldown: right after, sounds are only
+        # offered for when someone asks for one
+        self.assertTrue(self.run_(bot.auto_sound_names(guild)).requests_only)
 
     def test_unknown_or_missing_pick_plays_nothing(self):
-        bot, guild, channel = self.make()
+        # (with MyInstants on, an unknown name is searched there - see test_myinstants)
+        bot, guild, channel = self.make(lambda c: c["discord"].update(myInstants=False))
         self.run_(bot.play_auto_sound(guild, "air"))    # no fuzzy matching for the AI's picks
         self.run_(bot.play_auto_sound(guild, None))
         channel.send_sound.assert_not_awaited()
@@ -239,7 +243,8 @@ class RandomSounds(unittest.TestCase):
 
     def make(self, enabled=True, minutes=10, in_voice=True, people=True):
         def tweak(c):
-            c["discord"].update(randomSoundboard=enabled, randomSoundIntervalMinutes=minutes)
+            c["discord"].update(randomSoundboard=enabled, randomSoundIntervalMinutes=minutes,
+                                myInstants=False)    # soundboard only here; see test_myinstants
         self.bot, self.guild, self.channel = make_bot_and_guild(
             self, tweak, in_voice=in_voice, people=people)
 

@@ -6,8 +6,9 @@ add those to the soundboard, so he plays them through his own voice
 connection instead, the same way he speaks.
 
     search("vine boom")      -> [Instant(name, path), ...]
-    fetch("vine boom")       -> (Instant, local mp3 path) for the top result
+    fetch("vine boom")       -> (Instant, local mp3 path) for the best result
     fetch("/media/sounds/vine-boom.mp3")   -> that exact sound
+    popular()                -> trending + best-of-all-time sounds (random sounds)
 
 The AI asks for one with a soundboard tag like [sound: myinstants: vine boom];
 query_of() picks the search words out of that name.
@@ -31,6 +32,8 @@ CACHE_DIR = BASE / "myinstants-cache"
 MAX_BYTES = 3_000_000           # skip anything bigger: a sound button, not a song
 MAX_CACHED_FILES = 300
 SEARCH_TTL = 600                # seconds a search result is reused (autocomplete hits it a lot)
+POPULAR_PAGES = ("/en/trending/us/", "/en/best_of_all_time/us/")
+POPULAR_TTL = 3600              # seconds the popular list is reused
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; SteveBot/1.0)"}
 
 Instant = namedtuple("Instant", "name path")   # path: "/media/sounds/<file>.mp3"
@@ -43,6 +46,7 @@ _RESULT_RE = re.compile(
 _SOUND_PATH_RE = re.compile(r"^/media/sounds/[\w.\-%]+\.mp3$", re.I)
 
 _searches = OrderedDict()       # query -> (monotonic time, [Instant])
+_popular = None                 # (monotonic time, [Instant])
 _lock = threading.Lock()
 
 
@@ -107,6 +111,28 @@ def search(query, timeout=5.0):
     return results
 
 
+def popular(timeout=10.0):
+    """MyInstants' trending and best-of-all-time sounds (~70), refreshed
+    hourly. If a refresh fails, the last list is kept."""
+    global _popular
+    now = time.monotonic()
+    if _popular and now - _popular[0] < POPULAR_TTL:
+        return _popular[1]
+    try:
+        results, seen = [], set()
+        for page in POPULAR_PAGES:
+            for instant in parse_results(_get(SITE + page, timeout).decode("utf-8", "replace")):
+                if instant.path not in seen:
+                    seen.add(instant.path)
+                    results.append(instant)
+    except Exception:
+        if _popular:
+            return _popular[1]
+        raise
+    _popular = (now, results)
+    return results
+
+
 def download(path, folder=None, timeout=10.0):
     """Local copy of a /media/sounds/... file, downloaded once."""
     if not is_sound_path(path):
@@ -140,8 +166,22 @@ def _prune(folder):
             pass
 
 
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def best_match(query, results):
+    """The result whose title has the most of the searched words. MyInstants
+    also matches hidden tags, so its first result can be a sound titled
+    something else entirely; ties keep its order."""
+    words = set(_WORD_RE.findall(query.lower()))
+    def score(instant):
+        title = instant.name.lower()
+        return sum(w in title for w in words)
+    return max(results, key=score)     # max() keeps the first of equal scores
+
+
 def fetch(what, folder=None):
-    """(Instant, local file) for a sound path or the top result of a search.
+    """(Instant, local file) for a sound path or the best search result.
     Raises LookupError when a search finds nothing."""
     what = (what or "").strip()
     if is_sound_path(what):
@@ -150,5 +190,5 @@ def fetch(what, folder=None):
         results = search(what)
         if not results:
             raise LookupError(f"no MyInstants sound found for {what!r}")
-        instant = results[0]
+        instant = best_match(what, results)
     return instant, download(instant.path, folder)

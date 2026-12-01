@@ -38,9 +38,13 @@ A single-process Discord bot that acts as an AI assistant for the IT Club.
   text reply it plays as the reply is posted. Turn that off with
   `discord.autoSoundboard`, and `discord.soundboardCooldownSeconds`
   (default 30) limits it to one automatic sound per server per cooldown.
+  You can also just ask — "hey Steve, play the vine boom sound" — and he
+  plays it (searching MyInstants if it isn't on the soundboard), cooldown
+  or not.
   Turn on `discord.randomSoundboard` (admin UI, or `/randomsounds on`) and
   he also plays a random sound every `discord.randomSoundIntervalMinutes`
-  (default 10) while he's in voice with people.
+  (default 10) while he's in voice with people — half the time a soundboard
+  sound, half the time a trending or all-time-popular MyInstants sound.
   **MyInstants:** `/myinstants <sound>` plays any sound from
   [myinstants.com](https://www.myinstants.com) (type to search), and the AI
   can pick those for its replies too, just like soundboard sounds. They play

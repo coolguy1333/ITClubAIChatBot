@@ -145,7 +145,81 @@ class Downloads(unittest.TestCase):
         self.assertEqual(get.call_count, 1)
 
 
+class Popular(unittest.TestCase):
+    def setUp(self):
+        myinstants._popular = None
+        self.addCleanup(setattr, myinstants, "_popular", None)
+
+    def test_both_pages_deduped_and_cached(self):
+        pages = [FakeResponse(PAGE.encode()), FakeResponse(PAGE.encode())]
+        with mock.patch("urllib.request.urlopen", side_effect=pages) as get:
+            first = myinstants.popular()
+            self.assertIs(myinstants.popular(), first)
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual([i.name for i in first], ["VINE BOOM SOUND", "BRUH & more"])
+
+    def test_failed_refresh_keeps_the_old_list(self):
+        with mock.patch("urllib.request.urlopen", side_effect=lambda *a, **k: FakeResponse(PAGE.encode())):
+            old = myinstants.popular()
+        myinstants._popular = (myinstants._popular[0] - myinstants.POPULAR_TTL - 1, old)
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+            self.assertEqual(myinstants.popular(), old)
+        myinstants._popular = None
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+            with self.assertRaises(OSError):
+                myinstants.popular()
+
+
+class BestMatch(unittest.TestCase):
+    def test_prefers_titles_with_the_searched_words(self):
+        results = [myinstants.Instant("Lаսghtеr", "/media/sounds/a.mp3"),     # tag-only match
+                   myinstants.Instant("Dramatic Chipmunk", "/media/sounds/b.mp3")]
+        self.assertEqual(myinstants.best_match("dramatic chipmunk", results).name, "Dramatic Chipmunk")
+
+    def test_ties_keep_the_site_order(self):
+        results = [myinstants.Instant("DJ Airhorn", "/media/sounds/a.mp3"),
+                   myinstants.Instant("airhorn", "/media/sounds/b.mp3")]
+        self.assertEqual(myinstants.best_match("airhorn", results).name, "DJ Airhorn")
+        self.assertEqual(myinstants.best_match("zzz", results).name, "DJ Airhorn")
+
+
+class TagVariants(unittest.TestCase):
+    """Models don't always write the tag exactly as asked."""
+
+    def test_near_misses_still_play(self):
+        for text in ("Nice! [sound: myinstants: vine boom]", "Nice! [sound: myinstants - vine boom]",
+                     "Nice! [myinstants: vine boom]", "Nice! [sound: MyInstants vine boom]",
+                     'Nice! [sound: myinstants: "vine boom"]', "Nice! (sound: myinstants: vine boom)",
+                     "Nice! [sound=myinstants: vine boom]", "Nice! *[sound: myinstants: vine boom]*",
+                     "Nice! [MyInstant - vine boom]", "Nice! [my instants vine boom]"):
+            with self.subTest(text=text):
+                self.assertEqual(ai.mark_sound_tag(text), ("Nice!", "myinstants: vine boom"))
+
+    def test_ordinary_brackets_are_left_alone(self):
+        for text in ("I said (sound check) earlier", "Find it on MyInstants (myinstants.com) ok",
+                     "see [my notes] and (sounds good)"):
+            with self.subTest(text=text):
+                self.assertEqual(ai.mark_sound_tag(text), (text, None))
+
+    def test_empty_tag_is_removed_without_a_sound(self):
+        self.assertEqual(ai.mark_sound_tag("Ok [sound: ]"), ("Ok", None))
+
+
 class SoundNote(unittest.TestCase):
+    def test_requests_always_honoured(self):
+        note = ai.sound_note(["airhorn", ai.MYINSTANTS])
+        self.assertIn("When someone asks you to play a sound, always play it", note)
+        self.assertIn("search MyInstants for it", note)
+        self.assertIn("Most replies should have no sound", note)
+
+    def test_cooling_down_means_requests_only(self):
+        names = ai.SoundNames(["airhorn", ai.MYINSTANTS])
+        names.requests_only = True
+        note = ai.sound_note(names)
+        self.assertIn("always play it", note)
+        self.assertIn("don't add one on your own right now", note)
+        self.assertNotIn("Most replies should have no sound", note)
+
     def test_discord_sounds_and_myinstants(self):
         note = ai.sound_note(["airhorn", ai.MYINSTANTS])
         self.assertIn("this list: airhorn.", note)
@@ -185,19 +259,79 @@ class AutoPick(unittest.TestCase):
                              "/cache/vine-boom.mp3")
         fetch.assert_called_once_with("vine boom")
         channel.send_sound.assert_not_awaited()          # not Discord's soundboard
-        self.assertIsNone(self.run_(bot.auto_sound_names(guild)))
+        self.assertTrue(self.run_(bot.auto_sound_names(guild)).requests_only)
 
     def test_failed_pick_plays_nothing(self):
         bot, guild, _ = make_bot_and_guild(self)
         with mock.patch.object(myinstants, "fetch", side_effect=OSError("offline")):
             self.assertIsNone(self.run_(bot.play_auto_sound(guild, "myinstants: vine boom")))
-        self.assertIsNotNone(self.run_(bot.auto_sound_names(guild)))   # no cooldown
+        self.assertFalse(self.run_(bot.auto_sound_names(guild)).requests_only)   # no cooldown
+
+    def test_name_not_on_the_soundboard_is_searched_on_myinstants(self):
+        bot, guild, channel = make_bot_and_guild(self)
+        clip = (myinstants.Instant("Vine", "/media/sounds/vine-boom.mp3"), "/cache/vine-boom.mp3")
+        with mock.patch.object(myinstants, "fetch", return_value=clip) as fetch:
+            self.assertEqual(self.run_(bot.play_auto_sound(guild, "vine boom")), "/cache/vine-boom.mp3")
+            self.assertIsNone(self.run_(bot.play_auto_sound(guild, "airhorn")))   # on the soundboard
+        fetch.assert_called_once_with("vine boom")
+        self.assertEqual(channel.send_sound.await_args.args[0].name, "airhorn")
 
     def test_command_registered_with_autocomplete(self):
         bot, _, _ = make_bot_and_guild(self)
         cmd = bot.tree.get_command("myinstants")
         self.assertTrue(cmd._params["sound"].required)
         self.assertIsNotNone(cmd._params["sound"].autocomplete)
+
+
+@unittest.skipUnless(HAVE_DEPS, "discord.py / voice deps missing")
+class RandomMix(unittest.TestCase):
+    """Random sounds: half soundboard, half popular MyInstants."""
+
+    BRUH = myinstants.Instant("BRUH", "/media/sounds/bruh.mp3")
+
+    def setUp(self):
+        self.popular = mock.patch.object(myinstants, "popular", return_value=[self.BRUH]).start()
+        self.download = mock.patch.object(myinstants, "download", return_value="/cache/bruh.mp3").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def make(self, myinstants_on=True):
+        def tweak(c):
+            c["discord"].update(randomSoundboard=True, randomSoundIntervalMinutes=1,
+                                myInstants=myinstants_on)
+        bot, guild, channel = make_bot_and_guild(self, tweak)
+        bot.voice_mgr.queue_clip = mock.Mock()
+        return bot, guild, channel
+
+    def due_tick(self, bot, guild, pick=lambda seq: seq[-1]):
+        with mock.patch.object(discord_bot.random, "choice", side_effect=pick), \
+                contextlib.redirect_stdout(io.StringIO()):
+            asyncio.run(bot.random_sound_tick([guild], now=0))
+            asyncio.run(bot.random_sound_tick([guild], now=60))
+
+    def test_can_pick_a_myinstants_sound(self):
+        bot, guild, channel = self.make()
+        self.due_tick(bot, guild)                       # last pool (MyInstants), last sound
+        self.download.assert_called_once_with("/media/sounds/bruh.mp3")
+        bot.voice_mgr.queue_clip.assert_called_once_with(guild.voice_client, "/cache/bruh.mp3")
+        channel.send_sound.assert_not_awaited()
+
+    def test_can_still_pick_a_soundboard_sound(self):
+        bot, guild, channel = self.make()
+        self.due_tick(bot, guild, pick=lambda seq: seq[0])
+        channel.send_sound.assert_awaited_once()
+        bot.voice_mgr.queue_clip.assert_not_called()
+
+    def test_offline_falls_back_to_the_soundboard(self):
+        self.popular.side_effect = OSError("offline")
+        bot, guild, channel = self.make()
+        self.due_tick(bot, guild)
+        channel.send_sound.assert_awaited_once()
+
+    def test_myinstants_off_means_soundboard_only(self):
+        bot, guild, channel = self.make(myinstants_on=False)
+        self.due_tick(bot, guild)
+        self.popular.assert_not_called()
+        channel.send_sound.assert_awaited_once()
 
 
 @unittest.skipUnless(HAVE_DEPS, "discord.py / voice deps missing")

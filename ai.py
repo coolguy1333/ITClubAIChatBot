@@ -165,12 +165,41 @@ TOOL_NOTE = (
     "well or for casual chat.")
 
 # soundboard: while Steve is in a voice channel the AI may end a reply with
-# [sound: NAME] to play a Discord soundboard sound; the tag never reaches
-# chat, TTS or memory
-SOUND_TAG_RE = re.compile(r"\s*\[\s*sound\s*:\s*([^\]\n]{1,80}?)\s*\]", re.I)
+# [sound: NAME] (or [sound: myinstants: SEARCH WORDS]) to play a sound; the
+# tag never reaches chat, TTS or memory. Models don't always write it
+# exactly as asked, so near misses count too: [myinstants: X],
+# [sound: MyInstants - X], (sound: X), [sound= X], *[sound: X]*
+_MYINSTANTS_WORD = r"my\s*instants?"
+_DASH = r"[:\-\u2013\u2014]"          # "myinstants: X", "myinstants - X", en/em dashes
+SOUND_TAG_RE = re.compile(
+    r"\s*[*_]*[\[(]\s*(sound\s*[:=][^\]\)\n]{1,90}?|"
+    + _MYINSTANTS_WORD + r"\s*(?:" + _DASH + r"|\s)[^\]\)\n]{0,90}?)\s*[\])][*_]*", re.I)
+_TAG_SOUND_RE = re.compile(r"^sound\s*[:=]\s*", re.I)
+_TAG_MYINSTANTS_RE = re.compile(r"^" + _MYINSTANTS_WORD + r"\b\s*" + _DASH + r"?\s*", re.I)
+
+
+def tag_sound_name(inner):
+    """The sound name inside a tag, tidied: "MyInstants - vine boom" and
+    'myinstants: "vine boom"' both become "myinstants: vine boom". None if
+    there's no name."""
+    name = _TAG_SOUND_RE.sub("", inner.strip())
+    m = _TAG_MYINSTANTS_RE.match(name)
+    if m:
+        name = name[m.end():]
+    name = name.strip().strip("\"'\u201c\u201d\u2018\u2019").strip()
+    if not name:
+        return None
+    return f"{MYINSTANTS} {name}" if m else name
 
 
 SOUND_MARK = "\ue000"   # private-use char: holds the tag's spot while the reply is cleaned up
+
+
+class SoundNames(list):
+    """The sound names offered to the AI for a reply. `requests_only`: Steve
+    played one a moment ago, so he shouldn't add one on his own - but still
+    plays one when someone asks for it."""
+    requests_only = False
 
 
 class Reply(str):
@@ -190,9 +219,10 @@ def mark_sound_tag(reply):
     if not m:
         return reply, None
     rest = SOUND_TAG_RE.sub("", reply[m.end():])
+    name = tag_sound_name(m.group(1))
     if not rest.strip():
-        return reply[:m.start()], m.group(1)
-    return reply[:m.start()] + SOUND_MARK + " " + rest.lstrip(), m.group(1)
+        return reply[:m.start()], name
+    return reply[:m.start()] + SOUND_MARK + " " + rest.lstrip(), name
 
 
 def unmark_sound(text):
@@ -214,18 +244,26 @@ def sound_note(names):
     if board:
         how.append("write [sound: NAME] where it should play, using a name exactly as written "
                    "in this list: " + ", ".join(board) + ".")
-    if MYINSTANTS in names:
+    instants = MYINSTANTS in names
+    if instants:
         how.append(("You can also play any sound from MyInstants with [sound: myinstants: SEARCH WORDS]"
                     if board else
                     "write [sound: myinstants: SEARCH WORDS] to play any sound from MyInstants")
                    + ", e.g. [sound: myinstants: vine boom] or [sound: myinstants: sad violin] - "
                    "short, well-known meme sound names work best.")
-    return ("\n\nYou're connected to a Discord voice channel and can play ONE soundboard sound "
-            "with your reply when it really fits the moment - a joke landing, good news, a fail, "
-            "a celebration, a dramatic reveal. Most replies should have no sound; don't play one "
-            "just because you can. To play one, " + " ".join(how) + " Usually the tag goes at the "
-            "very end of your reply (after the punchline); put it earlier only when the timing "
-            "matters, e.g. a drumroll right before a reveal. Never mention the tag or the "
+    asked = ("When someone asks you to play a sound, always play it"
+             + (" (if it isn't in the list, search MyInstants for it)" if instants and board else "")
+             + " and keep your reply short, e.g. \"Here you go!\". ")
+    if getattr(names, "requests_only", False):
+        own = "You played a sound a moment ago, so don't add one on your own right now. "
+    else:
+        own = ("Otherwise play one only when it really fits the moment - a joke landing, good "
+               "news, a fail, a celebration, a dramatic reveal. Most replies should have no "
+               "sound; don't play one just because you can. ")
+    return ("\n\nYou're connected to a Discord voice channel and can play ONE sound with your "
+            "reply. " + asked + own + "To play one, " + " ".join(how) + " Usually the tag goes at "
+            "the very end of your reply (after the punchline); put it earlier only when the "
+            "timing matters, e.g. a drumroll right before a reveal. Never mention the tag or the "
             "soundboard itself.")
 
 

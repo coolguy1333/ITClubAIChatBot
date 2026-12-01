@@ -28,6 +28,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import myinstants
+from ai import SoundNames
 from state import (channel_ids, load_config, migrate_to_servers, parse_ids,  # noqa: F401
                    servers, update_config)
 from voice import VoiceManager
@@ -562,44 +563,49 @@ def create_bot(state, brain, broadcaster):
 
     async def auto_sound_names(guild, dcfg=None):
         """Sound names the AI may pick for a reply in this server, or None
-        (auto sounds off, Steve not in voice there, or still cooling down)."""
+        (auto sounds off, or Steve not in voice there). While cooling down
+        after the last one, they're offered for requests only ("Steve, play
+        the vine boom")."""
         if dcfg is None:
             dcfg = load_config().get("discord", {})
         if not dcfg.get("autoSoundboard", True) or voice_channel_in(guild) is None:
             return None
-        cooldown = float(dcfg.get("soundboardCooldownSeconds", 30))
-        last = auto_sound_at.get(guild.id)
-        if last is not None and time.monotonic() - last < cooldown:
-            return None
-        names = [s.name for s in await available_sounds(guild)]
+        names = SoundNames(s.name for s in await available_sounds(guild))
         if dcfg.get("myInstants", True):
             names.append(myinstants.PREFIX)     # any MyInstants sound too
+        cooldown = float(dcfg.get("soundboardCooldownSeconds", 30))
+        last = auto_sound_at.get(guild.id)
+        names.requests_only = last is not None and time.monotonic() - last < cooldown
         return names or None
 
     async def play_auto_sound(guild, name):
         """Play the sound the AI picked (by exact name) in Steve's voice
         channel. A MyInstants pick isn't a soundboard sound: it's downloaded
-        and its file returned, for Steve to play through his own connection."""
+        and its file returned, for Steve to play through his own connection.
+        A name that isn't on the soundboard is looked up on MyInstants too
+        (the AI sometimes leaves out the "myinstants:")."""
         channel = voice_channel_in(guild)
         if not name or channel is None:
             return None
         query = myinstants.query_of(name)
-        if query is not None:
-            try:
-                instant, path = await asyncio.to_thread(myinstants.fetch, query)
-            except Exception as e:
-                print(f"[myinstants] AI picked {query!r} - couldn't get it: {e}")
+        if query is None:
+            picked = match_sound(await available_sounds(guild), name, fuzzy=False)
+            if picked is not None:
+                auto_sound_at[guild.id] = time.monotonic()
+                await send_sound(channel, picked, "auto-played")
                 return None
-            auto_sound_at[guild.id] = time.monotonic()
-            print(f"[myinstants] auto-playing {instant.name!r} for {query!r}")
-            return path
-        picked = match_sound(await available_sounds(guild), name, fuzzy=False)
-        if picked is None:
-            print(f"[soundboard] AI picked unknown sound {name!r} - skipped")
+            if not load_config().get("discord", {}).get("myInstants", True):
+                print(f"[soundboard] AI picked unknown sound {name!r} - skipped")
+                return None
+            query = name
+        try:
+            instant, path = await asyncio.to_thread(myinstants.fetch, query)
+        except Exception as e:
+            print(f"[myinstants] AI picked {query!r} - couldn't get it: {e}")
             return None
         auto_sound_at[guild.id] = time.monotonic()
-        await send_sound(channel, picked, "auto-played")
-        return None
+        print(f"[myinstants] auto-playing {instant.name!r} for {query!r}")
+        return path
 
     async def voice_follow_up(guild, reply, speak_aloud):
         """After a text reply: read it out in voice if configured - its sound
@@ -613,10 +619,12 @@ def create_bot(state, brain, broadcaster):
                 voice_mgr.queue_clip(guild.voice_client, clip)
 
     # random sounds: with discord.randomSoundboard on, Steve plays a random
-    # soundboard sound every discord.randomSoundIntervalMinutes while he's in
-    # voice with people. The first one comes one interval after he joins (or
-    # after it's turned on); it waits while he's talking or the channel is
-    # empty. Settings are read every tick, so changes apply right away.
+    # sound every discord.randomSoundIntervalMinutes while he's in voice with
+    # people - half the time a soundboard sound, half the time a popular
+    # MyInstants one (with discord.myInstants on). The first one comes one
+    # interval after he joins (or after it's turned on); it waits while he's
+    # talking or the channel is empty. Settings are read every tick, so
+    # changes apply right away.
     RANDOM_SOUND_TICK = 15        # seconds between checks
     MIN_RANDOM_INTERVAL = 0.5     # minutes - no faster than this
     random_sound_due = {}         # guild id -> monotonic time the next random sound is due
@@ -627,6 +635,31 @@ def create_bot(state, brain, broadcaster):
         except (TypeError, ValueError):
             minutes = 10.0
         return max(MIN_RANDOM_INTERVAL, minutes) * 60
+
+    async def popular_instants(dcfg):
+        """Popular MyInstants sounds for random sounds ([] if they're off or
+        MyInstants can't be reached)."""
+        if not dcfg.get("myInstants", True):
+            return []
+        try:
+            return await asyncio.to_thread(myinstants.popular)
+        except Exception as e:
+            print(f"[myinstants] couldn't get the popular sounds: {e}")
+            return []
+
+    async def play_random(guild, channel, sound):
+        """Play a random pick: a soundboard sound on Discord's soundboard, a
+        MyInstants one through Steve's own voice connection."""
+        if not isinstance(sound, myinstants.Instant):
+            await send_sound(channel, sound, "random sound")
+            return
+        try:
+            path = await asyncio.to_thread(myinstants.download, sound.path)
+        except Exception as e:
+            print(f"[myinstants] random sound {sound.name!r} - couldn't get it: {e}")
+            return
+        print(f"[myinstants] random sound {sound.name!r}")
+        voice_mgr.queue_clip(guild.voice_client, path)
 
     async def random_sound_tick(guilds=None, now=None):
         """One check of every server: play a random sound where one is due."""
@@ -647,10 +680,11 @@ def create_bot(state, brain, broadcaster):
                 continue
             if now < due or voice_mgr.speaking or not any(not m.bot for m in channel.members):
                 continue                                  # not yet / try again next tick
-            sounds = await available_sounds(guild)
-            if sounds:
+            board, instants = await available_sounds(guild), await popular_instants(dcfg)
+            pools = [p for p in (board, instants) if p]     # pick a source, then a sound
+            if pools:
                 random_sound_due[guild.id] = now + interval
-                await send_sound(channel, random.choice(sounds), "random sound")
+                await play_random(guild, channel, random.choice(random.choice(pools)))
 
     @tasks.loop(seconds=RANDOM_SOUND_TICK)
     async def random_sound_loop():
@@ -872,7 +906,7 @@ def create_bot(state, brain, broadcaster):
 
     @bot.tree.command(name="randomsounds",
                       description="(officer) Turn random sound effects in voice on/off and set how often")
-    @app_commands.describe(enabled="Play a random soundboard sound every so often while in voice",
+    @app_commands.describe(enabled="Play a random sound (soundboard or MyInstants) every so often while in voice",
                            minutes="How often, in minutes (leave blank to keep the current interval)")
     async def randomsounds_cmd(interaction: discord.Interaction, enabled: bool,
                                minutes: app_commands.Range[float, 0.5, 1440.0] = None):
