@@ -379,6 +379,8 @@ def create_bot(state, brain, broadcaster):
             # "Steve, play a vine boom" while he's in voice: just play it
             handled = await handle_sound_request(message.guild, clean, message.author.display_name)
             if handled is not None:
+                if handled[0]:
+                    brain.note_sound(f"guild:{message.guild.id}:{cid}", prompt, handled[0])
                 await message.reply(handled[1], mention_author=False)
                 return
 

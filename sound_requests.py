@@ -23,7 +23,7 @@ _PLAY_RE = re.compile(
     r"(?:^|[,.!?;:]\s*|\b(?:you|u|please|pls|plz|and|just|go|now|then|steve|stevie|steven)\s+)"
     r"play(?:er)?\b(.*)$", re.I | re.S)
 _MAX_WORDS_BEFORE = 5
-_MAX_WORDS = 6            # longer than this after "play" isn't a sound name
+_MAX_WORDS = 12           # longer than this after "play" isn't a sound name
 
 _LEAD_RE = re.compile(r"^(?:(?:a|an|the|some|me|us|another|one|that|this|of)\s+)+", re.I)
 _TAIL_RE = re.compile(
@@ -41,6 +41,8 @@ _ANY_WORDS = {"", "something", "anything", "one", "whatever", "any", "random", "
 def parse(text):
     """("random", None) or ("named", what) for a sound request, else None."""
     text = " ".join((text or "").split())
+    # "A H H H H" (a transcribed scream) -> "AHHHH"
+    text = re.sub(r"\b[a-z](?:\s+[a-z]\b){2,}", lambda m: m.group(0).replace(" ", ""), text, flags=re.I)
     m = _PLAY_RE.search(text)
     if not m:
         return None
@@ -48,6 +50,8 @@ def parse(text):
     if len(before) > _MAX_WORDS_BEFORE:
         return None
     rest = m.group(1).strip(" ,.!?;:\"'")
+    rest = re.sub(r"^(?:the |a |that )?sound(?: effect)?[.,:!]\s*(?=\S)", "", rest, flags=re.I)
+    rest = re.sub(r"(?<=\w)[.!?]\s+", " ", rest)      # "you got to put some swaz on it. grummet"
     rest = _TAIL_RE.sub("", rest).strip(" ,.!?")
     rest = _LEAD_RE.sub("", rest).strip()
     if _NOT_SOUNDS_RE.match(rest):

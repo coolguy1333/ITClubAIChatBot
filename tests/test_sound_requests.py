@@ -29,6 +29,10 @@ class Parse(unittest.TestCase):
             "could you play the vine boom sound effect for us": "vine boom",
             "play bruh": "bruh",
             "Steve, play sad trombone": "sad trombone",
+            # real transcripts that used to fall through to the AI
+            "play oh you got to put some swaz on it grummet": "oh you got to put some swaz on it grummet",
+            "play the sound. You got to put some swaz on it. Grummet.": "You got to put some swaz on it Grummet",
+            "play extremely loud A H H H H H": "extremely loud AHHHHH",
         }
         for text, what in cases.items():
             self.assertEqual(sound_requests.parse(text), ("named", what), text)

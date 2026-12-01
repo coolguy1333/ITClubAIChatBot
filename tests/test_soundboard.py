@@ -184,11 +184,25 @@ class BrainSounds(unittest.TestCase):
         self.assertEqual(reply, "Fixed!")
         self.assertEqual((reply.sound, reply.sound_at), ("airhorn", None))
 
-    def test_star_sound_plays_mid_sentence_and_stays_out_of_memory(self):
+    def test_star_sound_plays_mid_sentence_and_stays_in_memory_at_its_spot(self):
         reply, brain, _ = self.ask("the winner is... *drum roll* you, barely", ["drum roll"])
         self.assertEqual(reply, "the winner is... you, barely")
         self.assertEqual((reply.sound, reply[:reply.sound_at]), ("drum roll", "the winner is..."))
-        self.assertNotIn("*", str(brain.histories["voice:1"]))
+        # the model copies its own earlier replies - keep showing it that it plays sounds
+        self.assertEqual(brain.histories["voice:1"][-1]["content"], "the winner is... *drum roll* you, barely")
+
+    def test_actions_never_play(self):
+        reply, brain, _ = self.ask("no cap *makes fun of it*", ["airhorn"])
+        self.assertEqual((reply, reply.sound), ("no cap", None))
+        self.assertEqual(brain.histories["voice:1"][-1]["content"], "no cap")
+
+    def test_requested_sound_is_remembered(self):
+        brain = ai.Brain(_State())
+        with TempConfig(lambda c: c["ai"].update(summarizeHistory=False)):
+            brain.note_sound("voice:1", "[Sam says in the voice call]: play bruh", "bruh")
+        self.assertEqual(brain.histories["voice:1"][-2:], [
+            {"role": "user", "content": "[Sam says in the voice call]: play bruh"},
+            {"role": "assistant", "content": "*bruh*"}])
 
     def test_stars_are_plain_text_when_no_sounds_are_offered(self):
         reply, _, _ = self.ask("that is *so* dumb", None)
@@ -402,6 +416,8 @@ class StarSounds(unittest.TestCase):
 
     def test_actions_are_dropped_not_played(self):
         self.assertEqual(self.tag("*nudges Sam to make them sweat a bit* nah"), ("nah", None, None))
+        self.assertEqual(self.tag("lol *rolls eyes* ok"), ("lol ok", None, None))
+        self.assertEqual(self.tag("*bad to the bone riff* yeah"), ("yeah", 0, "bad to the bone riff"))
 
     def test_bold_and_maths_are_left_alone(self):
         for text in ("that is **bold** text", "5 * 3 * 2 = 30"):

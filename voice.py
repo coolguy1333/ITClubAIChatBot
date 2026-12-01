@@ -561,6 +561,9 @@ class VoiceManager:
             if handled is not None:
                 played, msg = handled
                 print(f"[voice] sound request from {name}: {msg}")
+                if played and hasattr(self.brain, "note_sound"):
+                    self.brain.note_sound(f"voice:{vc.guild.id}",
+                                          f'[{name} says in the voice call]: {text}', played)
                 if played is None:
                     self.speak(vc, re.sub(r"[*🔊]", "", msg).strip())   # say why not
                 await self.broadcaster.send({"type": "steve", "source": "discord",

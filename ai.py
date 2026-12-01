@@ -219,6 +219,11 @@ class Reply(str):
 # only, so **bold** is left alone)
 STAR_RE = re.compile(r"(?<![*\w])\*(?![*\s])([^*\n]{1,60}?)(?<![*\s])\*(?![*\w])")
 STAR_MAX_WORDS = 5     # longer is an *action*, not a sound name
+# *makes fun of it*, *rolls eyes*: roleplay actions, not sounds
+ACTION_WORDS = {"makes", "rolls", "shrugs", "sighs", "smirks", "grins", "nods", "laughs", "leans", "looks",
+                "walks", "points", "nudges", "kicks", "slaps", "pats", "waves", "winks", "stares", "glares",
+                "turns", "takes", "gives", "puts", "starts", "stops", "pretends", "whispers", "yells",
+                "mutters", "smiles", "chuckles", "scoffs", "shakes", "crosses", "raises", "throws"}
 
 
 STARS_TAG_RE = re.compile(f"(?:{SOUND_TAG_RE.pattern})|\\s*{STAR_RE.pattern}", re.I)
@@ -230,7 +235,10 @@ def _tag_name(m):
     if m.group(1) is not None:
         return tag_sound_name(m.group(1))
     inner = m.group(2).strip()
-    return inner if len(inner.split()) <= STAR_MAX_WORDS else None
+    words = inner.lower().split()
+    if len(words) > STAR_MAX_WORDS or words[0] in ACTION_WORDS:
+        return None
+    return inner
 
 
 def mark_sound_tag(reply, stars=False):
@@ -253,6 +261,13 @@ def mark_sound_tag(reply, stars=False):
     if not rest.strip():
         return before, name
     return before + SOUND_MARK + " " + rest.lstrip(), name
+
+
+def with_sound(text, name, at=None):
+    """`text` with *name* written back in at index `at` (None = the end)."""
+    if at is None:
+        return f"{text} *{name}*"
+    return f"{text[:at].rstrip()} *{name}* {text[at:].lstrip()}".strip()
 
 
 def unmark_sound(text):
@@ -565,11 +580,19 @@ class Brain:
         reply, sound_at = unmark_sound(reply)
         if not reply:
             return None
-        self._remember(key, prompt, reply, ai_cfg)
+        played = bool(sounds and sound)
+        # memory keeps the sound where it played: a small model copies its own
+        # earlier replies, and with the sounds stripped it soon stopped using any
+        self._remember(key, prompt, with_sound(reply, sound, sound_at) if played else reply, ai_cfg)
         reply = Reply(reply)
-        if sounds and sound:
+        if played:
             reply.sound, reply.sound_at = sound, sound_at
         return reply
+
+    def note_sound(self, key, prompt, name):
+        """Remember a sound Steve played on request without asking the AI,
+        so the conversation shows he plays sounds when asked."""
+        self._remember(key, prompt, f"*{name}*", load_config().get("ai", {}))
 
     # ---------------- Claude ----------------
 

@@ -169,15 +169,25 @@ def _prune(folder):
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
 
+_FILLER = {"a", "an", "the", "of", "it", "to", "on", "and", "my", "i", "you", "is", "sound", "sounds",
+           "effect", "meme"}
+
+
 def best_match(query, results):
-    """The result whose title has the most of the searched words. MyInstants
-    also matches hidden tags, so its first result can be a sound titled
-    something else entirely; ties keep its order."""
+    """The result whose title has the most of the searched words, or None
+    if no title has most of them. MyInstants also matches hidden
+    tags, so its first result can be a sound titled something else entirely
+    (an *action* like "makes fun of it" found "If u have what it takes");
+    ties keep its order."""
     words = set(_WORD_RE.findall(query.lower()))
+    words = (words - _FILLER) or words
     def score(instant):
         title = instant.name.lower()
-        return sum(w in title for w in words)
-    return max(results, key=score)     # max() keeps the first of equal scores
+        tokens = set(_WORD_RE.findall(title))
+        # whole words; longer ones may also sit inside a title word ("airhorn" in "djairhorn")
+        return sum(w in tokens or (len(w) > 3 and w in title) for w in words)
+    best = max(results, key=score)     # max() keeps the first of equal scores
+    return best if score(best) * 2 > len(words) else None     # most of the words
 
 
 def fetch(what, folder=None):
@@ -191,4 +201,6 @@ def fetch(what, folder=None):
         if not results:
             raise LookupError(f"no MyInstants sound found for {what!r}")
         instant = best_match(what, results)
+        if instant is None:
+            raise LookupError(f"no MyInstants sound titled like {what!r}")
     return instant, download(instant.path, folder)
