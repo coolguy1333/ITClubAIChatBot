@@ -137,7 +137,7 @@ class SoundTag(unittest.TestCase):
     def test_note_lists_names(self):
         note = ai.sound_note(["airhorn", "cricket"])
         self.assertIn("airhorn, cricket", note)
-        self.assertIn("[sound: NAME]", note)
+        self.assertIn("between asterisks", note)
 
 
 class _State:
@@ -183,6 +183,23 @@ class BrainSounds(unittest.TestCase):
                                ["airhorn"])
         self.assertEqual(reply, "Fixed!")
         self.assertEqual((reply.sound, reply.sound_at), ("airhorn", None))
+
+    def test_star_sound_plays_mid_sentence_and_stays_out_of_memory(self):
+        reply, brain, _ = self.ask("the winner is... *drum roll* you, barely", ["drum roll"])
+        self.assertEqual(reply, "the winner is... you, barely")
+        self.assertEqual((reply.sound, reply[:reply.sound_at]), ("drum roll", "the winner is..."))
+        self.assertNotIn("*", str(brain.histories["voice:1"]))
+
+    def test_stars_are_plain_text_when_no_sounds_are_offered(self):
+        reply, _, _ = self.ask("that is *so* dumb", None)
+        self.assertEqual(reply, "that is *so* dumb")
+        self.assertIsNone(reply.sound)
+
+    def test_character_reminder_comes_last(self):
+        _, _, system = self.ask("ok", ["airhorn"])
+        self.assertTrue(system.endswith(ai.STAY_IN_CHARACTER))
+        _, _, system = self.ask("ok", None)
+        self.assertTrue(system.endswith(ai.STAY_IN_CHARACTER))
 
     def test_no_sounds_offered_means_no_note_and_no_sound(self):
         reply, _, system = self.ask("Nice. [sound: airhorn]", None)
@@ -367,3 +384,30 @@ class PlayCue(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StarSounds(unittest.TestCase):
+    def tag(self, text):
+        marked, name = ai.mark_sound_tag(text, stars=True)
+        return ai.unmark_sound(marked) + (name,)
+
+    def test_star_at_start_middle_and_end(self):
+        self.assertEqual(self.tag("*cricket* guess you tried"), ("guess you tried", 0, "cricket"))
+        self.assertEqual(self.tag("and it was... *drum roll* the bills"),
+                         ("and it was... the bills", 13, "drum roll"))
+        self.assertEqual(self.tag("you fell off *sad trombone*"), ("you fell off", None, "sad trombone"))
+
+    def test_only_the_first_sound_plays_and_the_rest_are_not_read_out(self):
+        self.assertEqual(self.tag("lol *airhorn* ok *arbys*"), ("lol ok", 3, "airhorn"))
+
+    def test_actions_are_dropped_not_played(self):
+        self.assertEqual(self.tag("*nudges Sam to make them sweat a bit* nah"), ("nah", None, None))
+
+    def test_bold_and_maths_are_left_alone(self):
+        for text in ("that is **bold** text", "5 * 3 * 2 = 30"):
+            self.assertEqual(self.tag(text), (text, None, None))
+
+    def test_examples_change_so_a_small_model_doesnt_copy_one_sound(self):
+        import random
+        notes = {ai.sound_note(["airhorn", "cricket", ai.MYINSTANTS], random.Random(i)) for i in range(8)}
+        self.assertGreater(len(notes), 1)

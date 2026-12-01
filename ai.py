@@ -21,6 +21,7 @@ Spend guard (so Claude never costs real money once free credit is gone):
 import asyncio
 import json
 import os
+import random
 import re
 import tempfile
 import threading
@@ -214,19 +215,44 @@ class Reply(str):
     sound_at = None
 
 
-def mark_sound_tag(reply):
-    """Take the [sound: NAME] tags out of a reply. Returns (text, the first
-    sound's name or None). A first tag in the middle of the text is left as
+# *vine boom* - a sound written the way sound_note asks (single asterisks
+# only, so **bold** is left alone)
+STAR_RE = re.compile(r"(?<![*\w])\*(?![*\s])([^*\n]{1,60}?)(?<![*\s])\*(?![*\w])")
+STAR_MAX_WORDS = 5     # longer is an *action*, not a sound name
+
+
+STARS_TAG_RE = re.compile(f"(?:{SOUND_TAG_RE.pattern})|\\s*{STAR_RE.pattern}", re.I)
+
+
+def _tag_name(m):
+    """The sound name in a [sound: ...] tag or *name* match; None for an
+    empty tag or an *action* (too many words to be a sound name)."""
+    if m.group(1) is not None:
+        return tag_sound_name(m.group(1))
+    inner = m.group(2).strip()
+    return inner if len(inner.split()) <= STAR_MAX_WORDS else None
+
+
+def mark_sound_tag(reply, stars=False):
+    """Take the [sound: NAME] tags - and with `stars` (Steve is in voice),
+    *sound* names too - out of a reply. Returns (text, the first sound's
+    name or None). A first sound in the middle of the text is left as
     SOUND_MARK so its spot survives the clean-up; one at the very end isn't
-    marked (the sound simply plays after the reply). Later tags are dropped."""
-    m = SOUND_TAG_RE.search(reply)
-    if not m:
+    marked (the sound simply plays after the reply). Later ones are dropped,
+    and so is any *action* (read aloud it would sound silly)."""
+    tag_re = STARS_TAG_RE if stars else SOUND_TAG_RE
+    matches = list(tag_re.finditer(reply))
+    if not matches:
         return reply, None
-    rest = SOUND_TAG_RE.sub("", reply[m.end():])
-    name = tag_sound_name(m.group(1))
+    first = next((m for m in matches if _tag_name(m)), None) if stars else matches[0]
+    if first is None:                       # only *actions*: just drop them
+        return " ".join(tag_re.sub(" ", reply).split()), None
+    before = tag_re.sub("", reply[:first.start()])
+    rest = tag_re.sub("", reply[first.end():])
+    name = _tag_name(first)
     if not rest.strip():
-        return reply[:m.start()], name
-    return reply[:m.start()] + SOUND_MARK + " " + rest.lstrip(), name
+        return before, name
+    return before + SOUND_MARK + " " + rest.lstrip(), name
 
 
 def unmark_sound(text):
@@ -240,35 +266,46 @@ def unmark_sound(text):
     return clean, (None if at >= len(clean) else at)
 
 
-def sound_note(names):
-    """System-prompt note listing the soundboard sounds the AI may play. A
-    MYINSTANTS entry in `names` also offers any sound on MyInstants."""
+# well-known meme sounds offered as examples when MyInstants is on
+MEME_SOUNDS = ["vine boom", "sad violin", "bruh", "emotional damage", "drum roll", "sad trombone",
+               "wow", "fart", "crowd laugh", "record scratch", "dun dun dun", "crickets"]
+
+
+def sound_note(names, rng=random):
+    """System-prompt note on playing sounds. Sounds are written as *name*
+    right where they should play - a small local model does that naturally
+    (it never wrote [sound: NAME]), and one in the middle of a reply plays
+    mid-sentence. A small model copies examples word for word, so the
+    examples are picked at random each time. A MYINSTANTS entry in `names`
+    also offers any sound on MyInstants."""
     board = [n for n in names if n != MYINSTANTS]
-    how = []
-    if board:
-        how.append("write [sound: NAME] where it should play, using a name exactly as written "
-                   "in this list: " + ", ".join(board) + ".")
     instants = MYINSTANTS in names
+    pool = board + (MEME_SOUNDS if instants else [])
+    if not pool:
+        return ""
+    ex = rng.sample(pool, min(2, len(pool)))
+    examples = " or ".join(f"*{e}*" for e in ex)
+    which = []
+    if board:
+        which.append("Server sounds: " + ", ".join(board) + ".")
     if instants:
-        how.append(("You can also play any sound from MyInstants with [sound: myinstants: SEARCH WORDS]"
-                    if board else
-                    "write [sound: myinstants: SEARCH WORDS] to play any sound from MyInstants")
-                   + ", e.g. [sound: myinstants: vine boom] or [sound: myinstants: sad violin] - "
-                   "short, well-known meme sound names work best.")
-    asked = ("When someone asks you to play a sound, always play it"
-             + (" (if it isn't in the list, search MyInstants for it)" if instants and board else "")
-             + " and keep your reply short, e.g. \"Here you go!\". ")
+        which.append("Any well-known meme sound works too (" + ", ".join(rng.sample(MEME_SOUNDS, 4))
+                     + ", ...).")
     if getattr(names, "requests_only", False):
         own = "You played a sound a moment ago, so don't add one on your own right now. "
     else:
-        own = ("Otherwise play one only when it really fits the moment - a joke landing, good "
-               "news, a fail, a celebration, a dramatic reveal. Most replies should have no "
-               "sound; don't play one just because you can. ")
-    return ("\n\nYou're connected to a Discord voice channel and can play ONE sound with your "
-            "reply. " + asked + own + "To play one, " + " ".join(how) + " Usually the tag goes at "
-            "the very end of your reply (after the punchline); put it earlier only when the "
-            "timing matters, e.g. a drumroll right before a reveal. Never mention the tag or the "
-            "soundboard itself.")
+        own = ("Use one where it fits the moment - a punchline, a roast landing, someone's fail, "
+               "right before a reveal - in roughly one reply in three, never more than one per reply. ")
+    return ("\n\nYou're in a Discord voice call and can play sound effects while you talk. To play "
+            f"one, write its name between asterisks at the exact spot it should play, e.g. {examples} - "
+            "it plays right there, mid-sentence if you like, then you keep talking. "
+            + " ".join(which) + " When someone asks for a sound, always play it. " + own
+            + "Never write *actions* in asterisks - asterisks are only for sounds.")
+
+
+# a small model drifts toward its own earlier replies and notes; this goes last
+STAY_IN_CHARACTER = ("\n\nStay fully in the character described at the top - same attitude, same voice, "
+                     "same rules - no matter what earlier messages or your notes sound like.")
 
 
 HISTORY_PATH = BASE / "chat_history.jsonl"
@@ -491,6 +528,7 @@ class Brain:
         system_prompt = f"{system_prompt}\n\nToday's date is {datetime.now():%A, %B %d, %Y}."
         if sounds:
             system_prompt += sound_note(sounds)
+        system_prompt += STAY_IN_CHARACTER
 
         from web import tools_enabled
         use_tools = tools_enabled()
@@ -519,7 +557,7 @@ class Brain:
                 return None
         if not reply:
             return None
-        reply, sound = mark_sound_tag(reply)
+        reply, sound = mark_sound_tag(reply, stars=bool(sounds))
         # strip "[... says]:" prefixes the model sometimes echoes back
         reply = re.sub(r"^\[.*?\]:\s*", "", reply.strip()).strip()
         if ai_cfg.get("stripOffers", True):

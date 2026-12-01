@@ -208,9 +208,8 @@ class TagVariants(unittest.TestCase):
 class SoundNote(unittest.TestCase):
     def test_requests_always_honoured(self):
         note = ai.sound_note(["airhorn", ai.MYINSTANTS])
-        self.assertIn("When someone asks you to play a sound, always play it", note)
-        self.assertIn("search MyInstants for it", note)
-        self.assertIn("Most replies should have no sound", note)
+        self.assertIn("When someone asks for a sound, always play it", note)
+        self.assertIn("one reply in three", note)
 
     def test_cooling_down_means_requests_only(self):
         names = ai.SoundNames(["airhorn", ai.MYINSTANTS])
@@ -218,18 +217,18 @@ class SoundNote(unittest.TestCase):
         note = ai.sound_note(names)
         self.assertIn("always play it", note)
         self.assertIn("don't add one on your own right now", note)
-        self.assertNotIn("Most replies should have no sound", note)
+        self.assertNotIn("one reply in three", note)
 
     def test_discord_sounds_and_myinstants(self):
         note = ai.sound_note(["airhorn", ai.MYINSTANTS])
-        self.assertIn("this list: airhorn.", note)
-        self.assertIn("[sound: myinstants: SEARCH WORDS]", note)
-        self.assertNotIn("myinstants:,", note)
+        self.assertIn("Server sounds: airhorn.", note)
+        self.assertIn("meme sound works too", note)
+        self.assertNotIn("myinstants:", note)
 
     def test_only_myinstants(self):
         note = ai.sound_note([ai.MYINSTANTS])
-        self.assertNotIn("this list", note)
-        self.assertIn("To play one, write [sound: myinstants: SEARCH WORDS] to play any sound", note)
+        self.assertNotIn("Server sounds", note)
+        self.assertIn("meme sound works too", note)
 
     def test_no_myinstants(self):
         self.assertNotIn("MyInstants", ai.sound_note(["airhorn"]))
