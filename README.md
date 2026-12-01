@@ -45,6 +45,10 @@ A single-process Discord bot that acts as an AI assistant for the IT Club.
   he also plays a random sound every `discord.randomSoundIntervalMinutes`
   (default 10) while he's in voice with people — half the time a soundboard
   sound, half the time a trending or all-time-popular MyInstants sound.
+  Just asking works too: "hey Steve, play a vine boom" or "Steve, play a random
+  sound" (in voice, or in chat while he's in voice) plays it straight away -
+  a soundboard sound by that name, otherwise the best MyInstants match - without
+  waiting on the AI to tag it, so it works even with a small local model.
   **MyInstants:** `/myinstants <sound>` plays any sound from
   [myinstants.com](https://www.myinstants.com) (type to search), and the AI
   can pick those for its replies too, just like soundboard sounds. They play
