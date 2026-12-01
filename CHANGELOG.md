@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.9.0...v1.10.0) (2026-12-01)
+
+
+### Features
+
+* up to three sounds per reply, varied clips, and no more sound loops ([b47817d](https://github.com/coolguy1333/ITClubAIChatBot/commit/b47817d1e960fc8dd9f7e6b27a4e5723aa55ed6d))
+* up to three sounds per reply, varied clips, and no more sound loops ([af28587](https://github.com/coolguy1333/ITClubAIChatBot/commit/af28587132061ea38ec37ec76ea7c4a92f9ca8ea))
+
 ## [1.9.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.8.1...v1.9.0) (2026-12-01)
 
 
