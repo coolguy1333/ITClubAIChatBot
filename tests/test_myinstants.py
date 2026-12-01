@@ -43,6 +43,13 @@ PAGE = """
 
 
 class FakeResponse(io.BytesIO):
+    def __init__(self, data=b"", url="https://www.myinstants.com/x"):
+        super().__init__(data)
+        self.url = url
+
+    def geturl(self):
+        return self.url
+
     def __enter__(self):
         return self
 
@@ -67,7 +74,11 @@ class Parsing(unittest.TestCase):
     def test_only_mp3s_under_media_sounds_are_sound_paths(self):
         self.assertTrue(myinstants.is_sound_path("/media/sounds/vine-boom.mp3"))
         for bad in ("/media/sounds/../x.mp3", "https://evil.example/x.mp3", "/media/sounds/x.exe",
-                    "/media/images/x.mp3", "", None):
+                    "/media/images/x.mp3", "", None,
+                    # encoded slashes / dot names would escape the cache folder once decoded
+                    "/media/sounds/..%2F..%2Fevil.mp3", "/media/sounds/..%5Cevil.mp3",
+                    "/media/sounds/%2Fetc%2Fevil.mp3", "/media/sounds/.hidden.mp3",
+                    "/media/sounds/%2E%2E.mp3"):
             self.assertFalse(myinstants.is_sound_path(bad), bad)
 
 
@@ -100,6 +111,19 @@ class Downloads(unittest.TestCase):
             with self.assertRaises(ValueError):
                 myinstants.download("/media/../../secret.mp3", self.dir.name)
         get.assert_not_called()
+
+    def test_encoded_traversal_never_downloads(self):
+        with mock.patch("urllib.request.urlopen") as get:
+            with self.assertRaises(ValueError):
+                myinstants.download("/media/sounds/..%2F..%2Fevil.mp3", self.dir.name)
+        get.assert_not_called()
+
+    def test_redirect_off_myinstants_is_refused(self):
+        away = FakeResponse(b"ID3", url="http://192.168.10.1/x.mp3")
+        with mock.patch("urllib.request.urlopen", return_value=away):
+            with self.assertRaises(ValueError):
+                myinstants.download("/media/sounds/vine-boom.mp3", self.dir.name)
+        self.assertEqual(os.listdir(self.dir.name), [])
 
     def test_fetch_takes_the_top_search_result(self):
         responses = [FakeResponse(PAGE.encode()), FakeResponse(b"ID3")]
@@ -193,7 +217,8 @@ class ClipPlayback(unittest.IsolatedAsyncioTestCase):
         vm.play_sound = mock.AsyncMock(return_value="/cache/vine-boom.mp3")
         with mock.patch("time.sleep") as sleep:
             await asyncio.to_thread(vm._play_cue, voice.SoundCue("myinstants: vine boom", pause=2), vc)
-        vm._play_file.assert_called_once_with("/cache/vine-boom.mp3", vc, options="-t 10 -af volume=0.5")
+        vm._play_file.assert_called_once_with("/cache/vine-boom.mp3", vc, options="-t 10 -af volume=0.5",
+                                                    before_options="-f mp3")
         sleep.assert_not_called()                         # the clip's own length is the wait
 
     async def test_soundboard_cue_still_pauses(self):
