@@ -58,6 +58,7 @@
     "soundboardCooldownSeconds": 30,
     "randomSoundboard": false,
     "randomSoundIntervalMinutes": 10,
+    "useSoundboard": true,
     "myInstants": true,
     "myInstantsMaxSeconds": 10,
     "myInstantsVolume": 0.5,

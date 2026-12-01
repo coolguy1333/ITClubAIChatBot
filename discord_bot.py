@@ -535,8 +535,12 @@ def create_bot(state, brain, broadcaster):
     async def available_sounds(guild):
         """This server's playable sounds first, then Discord's defaults. The
         defaults are fetched once (one request at a time; after a failure,
-        not again for DEFAULTS_RETRY_SECONDS)."""
+        not again for DEFAULTS_RETRY_SECONDS). With discord.useSoundboard
+        off there are none: every sound (the AI's, requests, random ones)
+        then comes from MyInstants."""
         nonlocal defaults_failed_at
+        if not load_config().get("discord", {}).get("useSoundboard", True):
+            return []
         if not default_sounds:
             async with defaults_lock:
                 retry_ok = (defaults_failed_at is None
@@ -771,6 +775,11 @@ def create_bot(state, brain, broadcaster):
         guild = interaction.guild
         sounds = await available_sounds(guild)
 
+        if not load_config().get("discord", {}).get("useSoundboard", True):
+            await interaction.response.send_message(
+                "The Discord soundboard is turned off here - use `/myinstants`, or just say "
+                "\"Steve, play ...\" in voice.", ephemeral=True)
+            return
         if not sound.strip():
             if not sounds:
                 await interaction.response.send_message("No soundboard sounds available.", ephemeral=True)
