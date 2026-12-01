@@ -614,7 +614,9 @@ class VoiceManager:
 
     def _play_clip(self, path, vc):
         dcfg = load_config().get("discord", {})
-        self._play_file(path, vc, options=clip_options(dcfg))
+        # force the mp3 demuxer: the file came from the internet, so ffmpeg must
+        # not sniff it as a playlist or another format that opens other files
+        self._play_file(path, vc, options=clip_options(dcfg), before_options="-f mp3")
 
     def _schedule_status(self, channel, status):
         """Fire-and-forget channel status update from a non-async thread."""
@@ -801,7 +803,7 @@ class VoiceManager:
             except OSError:
                 pass
 
-    def _play_file(self, path, vc, options=None):
+    def _play_file(self, path, vc, options=None, before_options=None):
         """Play an audio file into the voice channel (from the TTS thread)
         and wait for it to finish."""
         ffmpeg = shutil.which("ffmpeg")
@@ -813,6 +815,7 @@ class VoiceManager:
         self.speaking = True
         self._schedule_status(vc.channel, "🗣️ Steve is speaking...")
         done = threading.Event()
-        vc.play(discord.FFmpegPCMAudio(str(path), executable=ffmpeg, options=options),
+        vc.play(discord.FFmpegPCMAudio(str(path), executable=ffmpeg, options=options,
+                                     before_options=before_options),
                 after=lambda err: done.set())
         done.wait(timeout=120)

@@ -54,13 +54,27 @@ def query_of(name):
     return name[len(PREFIX):].strip() or None
 
 
+def _file_name(path):
+    """The cache file name for a /media/sounds/... path (percent-decoded)."""
+    return urllib.parse.unquote(path.rsplit("/", 1)[-1])
+
+
 def is_sound_path(text):
-    return bool(_SOUND_PATH_RE.match(text or ""))
+    """A /media/sounds/<file>.mp3 path whose decoded file name stays inside
+    the cache folder (no %2F / %5C / leading dot tricks)."""
+    if not _SOUND_PATH_RE.match(text or ""):
+        return False
+    name = _file_name(text)
+    return not (name.startswith(".") or any(c in name for c in "/\\\0"))
 
 
 def _get(url, timeout, limit=None):
     req = urllib.request.Request(url, headers=_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
+        # a redirect must not take us off MyInstants
+        host = urllib.parse.urlsplit(resp.geturl()).hostname or ""
+        if host != "myinstants.com" and not host.endswith(".myinstants.com"):
+            raise ValueError(f"MyInstants redirected to {host!r} - refused")
         return resp.read(limit) if limit else resp.read()
 
 
@@ -99,7 +113,7 @@ def download(path, folder=None, timeout=10.0):
         raise ValueError(f"not a MyInstants sound: {path!r}")
     folder = CACHE_DIR if folder is None else folder
     os.makedirs(folder, exist_ok=True)
-    dest = os.path.join(folder, urllib.parse.unquote(path.rsplit("/", 1)[-1]))
+    dest = os.path.join(folder, _file_name(path))
     if os.path.exists(dest):
         os.utime(dest)            # recently used: keep it when pruning
         return dest
