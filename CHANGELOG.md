@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.6.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.5.0...v1.6.0) (2026-12-01)
+
+
+### Features
+
+* ask Steve for any sound, MyInstants in random sounds, and fewer missed sounds ([89c9895](https://github.com/coolguy1333/ITClubAIChatBot/commit/89c98955752200688bd8347a837c003020ce9e1c))
+* ask Steve for any sound, MyInstants in random sounds, and fewer missed sounds ([f046cc9](https://github.com/coolguy1333/ITClubAIChatBot/commit/f046cc9dc19529027115c955d5e5ded5adb641c5))
+
+
+### Bug Fixes
+
+* don't treat "(my instant ...)" in a reply as a sound tag ([e84c74a](https://github.com/coolguy1333/ITClubAIChatBot/commit/e84c74a385f49944709a77539fbae7e8303466ea))
+* don't treat "(my instant ...)" in a reply as a sound tag ([94b17f3](https://github.com/coolguy1333/ITClubAIChatBot/commit/94b17f3d32030ef93085f5a612a207d1bd96d224))
+
 ## [1.5.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.4.0...v1.5.0) (2026-12-01)
 
 
