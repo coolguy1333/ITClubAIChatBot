@@ -381,3 +381,14 @@ class ClipPlayback(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TagFalseMatches(unittest.TestCase):
+    def test_plain_my_instant_text_is_not_a_tag(self):
+        text = "Sure thing (my instant noodles are better) anyway"
+        self.assertEqual(ai.mark_sound_tag(text), (text, None))
+
+    def test_spaced_my_instants_with_a_colon_still_counts(self):
+        self.assertEqual(ai.mark_sound_tag("lol [my instants: vine boom]")[1], "myinstants: vine boom")
+        self.assertEqual(ai.mark_sound_tag("lol [myinstants vine boom]")[1], "myinstants: vine boom")
+        self.assertEqual(ai.mark_sound_tag("lol [my instants vine boom]")[1], "myinstants: vine boom")

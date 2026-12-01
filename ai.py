@@ -173,7 +173,11 @@ _MYINSTANTS_WORD = r"my\s*instants?"
 _DASH = r"[:\-\u2013\u2014]"          # "myinstants: X", "myinstants - X", en/em dashes
 SOUND_TAG_RE = re.compile(
     r"\s*[*_]*[\[(]\s*(sound\s*[:=][^\]\)\n]{1,90}?|"
-    + _MYINSTANTS_WORD + r"\s*(?:" + _DASH + r"|\s)[^\]\)\n]{0,90}?)\s*[\])][*_]*", re.I)
+    # "myinstants X" as one word, "my instants: X", or "[my instants X]" in square
+    # brackets - so a plain "(my instant noodles ...)" in a reply isn't a tag
+    + r"(?:myinstants?\s*(?:" + _DASH + r"|\s)|my\s+instants?\s*" + _DASH
+    + r"|(?<=\[)my\s+instants?\s)"
+    + r"[^\]\)\n]{0,90}?)\s*[\])][*_]*", re.I)
 _TAG_SOUND_RE = re.compile(r"^sound\s*[:=]\s*", re.I)
 _TAG_MYINSTANTS_RE = re.compile(r"^" + _MYINSTANTS_WORD + r"\b\s*" + _DASH + r"?\s*", re.I)
 
