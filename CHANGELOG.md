@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.8.0...v1.8.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* say what the automatic sounds checkbox really turns off ([ab41ad0](https://github.com/coolguy1333/ITClubAIChatBot/commit/ab41ad0be8b5ffcd35b5bda930d8e234d6c1e067))
+* say what the automatic sounds checkbox really turns off ([b307c0b](https://github.com/coolguy1333/ITClubAIChatBot/commit/b307c0b70a16956e4f0edeaac2ec6633d2a44633))
+
 ## [1.8.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.7.1...v1.8.0) (2026-12-01)
 
 
