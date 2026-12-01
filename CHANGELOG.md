@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.5.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.4.0...v1.5.0) (2026-12-01)
+
+
+### Features
+
+* better speech recognition with NVIDIA Parakeet ([76bc141](https://github.com/coolguy1333/ITClubAIChatBot/commit/76bc141766e01f713969ff0f0280363b0f17e77f))
+* MyInstants sounds and better speech recognition (Parakeet) ([0eca8f3](https://github.com/coolguy1333/ITClubAIChatBot/commit/0eca8f3aef8a9b4213437093888df74296b9feb5))
+* play MyInstants sounds, from the AI and /myinstants ([dd394e2](https://github.com/coolguy1333/ITClubAIChatBot/commit/dd394e2ba7b1b322cafe14a6da4858ddf4b32751))
+
+
+### Bug Fixes
+
+* keep MyInstants downloads inside their cache and play them as mp3 only ([d00d213](https://github.com/coolguy1333/ITClubAIChatBot/commit/d00d213b1975a443fc18206c793067c3d1605496))
+* keep MyInstants downloads inside their cache and play them as mp3 only ([1516197](https://github.com/coolguy1333/ITClubAIChatBot/commit/15161973b85db2704829576334949f57b0ba751f))
+
 ## [1.4.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.3.3...v1.4.0) (2026-12-01)
 
 
