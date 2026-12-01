@@ -218,6 +218,7 @@ class Reply(str):
     up to there, plays the sound, then says the rest; None = after it all)."""
     sound = None
     sound_at = None
+    sounds = ()           # every (name, index or None) to play, in order; sound/sound_at = the first
 
 
 # *vine boom* - a sound written the way sound_note asks (single asterisks
@@ -241,49 +242,100 @@ def _tag_name(m):
         return tag_sound_name(m.group(1))
     inner = m.group(2).strip()
     words = inner.lower().split()
-    if len(words) > STAR_MAX_WORDS or words[0] in ACTION_WORDS:
+    if len(words) > STAR_MAX_WORDS or words[0] in ACTION_WORDS or "emoji" in words:
+        return None
+    if re.search(r"[{}<>/=_\\]|https?:", inner):      # a leaked tool call or link, not a sound name
         return None
     return inner
 
 
-def mark_sound_tag(reply, stars=False):
+MAX_SOUNDS = 3          # sounds played from one reply, each at its own spot
+# one private-use character per sound holds its spot while the reply is
+# cleaned up (prefixes and offers stripped); distinct so each is found again
+SOUND_MARKS = "".join(chr(0xE000 + i) for i in range(MAX_SOUNDS))
+_MARKS_RE = re.compile(f"[{SOUND_MARKS}]")
+
+
+def mark_sound_tags(reply, stars=False, limit=MAX_SOUNDS):
     """Take the [sound: NAME] tags - and with `stars` (Steve is in voice),
-    *sound* names too - out of a reply. Returns (text, the first sound's
-    name or None). A first sound in the middle of the text is left as
-    SOUND_MARK so its spot survives the clean-up; one at the very end isn't
-    marked (the sound simply plays after the reply). Later ones are dropped,
-    and so is any *action* (read aloud it would sound silly)."""
+    *sound* names too - out of a reply. Returns (text, names): the first
+    `limit` sounds are left in the text as SOUND_MARKS (in order) so their
+    spots survive the clean-up; later ones, empty tags and *actions* (read
+    aloud they'd sound silly) are dropped."""
     tag_re = STARS_TAG_RE if stars else SOUND_TAG_RE
-    matches = list(tag_re.finditer(reply))
-    if not matches:
-        return reply, None
-    first = next((m for m in matches if _tag_name(m)), None) if stars else matches[0]
-    if first is None:                       # only *actions*: just drop them
-        return " ".join(tag_re.sub(" ", reply).split()), None
-    before = tag_re.sub("", reply[:first.start()])
-    rest = tag_re.sub("", reply[first.end():])
-    name = _tag_name(first)
-    if not rest.strip():
-        return before, name
-    return before + SOUND_MARK + " " + rest.lstrip(), name
+    names, out, last = [], [], 0
+    for m in tag_re.finditer(reply):
+        out.append(reply[last:m.start()])
+        last = m.end()
+        name = _tag_name(m)
+        if name and len(names) < limit:
+            out.append(SOUND_MARKS[len(names)])
+            names.append(name)
+    if last == 0:
+        return reply, []
+    out.append(reply[last:])
+    text = "".join(out)
+    if not names:                        # only dropped tags/actions
+        return " ".join(text.split()), []
+    return re.sub(f"([{SOUND_MARKS}])(?=\\S)", r"\1 ", text), names
+
+
+def unmark_sounds(text, names):
+    """Remove the SOUND_MARKS from cleaned-up text. Returns (stripped text,
+    [(name, index in it or None = at the end), ...]). A sound whose mark was
+    cut out with the text around it (a stripped offer) plays at the end."""
+    clean, spots, i = [], {}, 0
+    for part in re.split(f"([{SOUND_MARKS}])", text):
+        if part and part in SOUND_MARKS:
+            spots[SOUND_MARKS.index(part)] = len("".join(clean))
+        else:
+            clean.append(part)
+    raw = "".join(clean)
+    lead = len(raw) - len(raw.lstrip())
+    clean = raw.strip()
+    placed = []
+    for n, name in enumerate(names):
+        at = spots.get(n)
+        if at is not None:
+            at = len(raw[:at].strip()) if at > lead else 0
+            if at >= len(clean):
+                at = None
+        placed.append((name, at))
+    return clean, placed
+
+
+def with_sounds(text, placed):
+    """`text` with each *name* written back in at its index (None = the end)."""
+    for name, at in sorted(placed, key=lambda p: -1 if p[1] is None else p[1], reverse=True):
+        if at is None:
+            text = f"{text} *{name}*"
+        else:
+            text = f"{text[:at].rstrip()} *{name}* {text[at:].lstrip()}"
+    return text.strip()
+
+
+# the one-sound versions (older callers and tests)
+SOUND_MARK = SOUND_MARKS[0]
+
+
+def mark_sound_tag(reply, stars=False):
+    """mark_sound_tags for the first sound only: (text, its name or None)."""
+    text, names = mark_sound_tags(reply, stars, limit=1)
+    if names and not _MARKS_RE.sub("", text[text.index(SOUND_MARK):]).strip():
+        text = text[:text.index(SOUND_MARK)]          # at the very end: no mark needed
+    return text, (names[0] if names else None)
 
 
 def with_sound(text, name, at=None):
     """`text` with *name* written back in at index `at` (None = the end)."""
-    if at is None:
-        return f"{text} *{name}*"
-    return f"{text[:at].rstrip()} *{name}* {text[at:].lstrip()}".strip()
+    return with_sounds(text, [(name, at)])
 
 
 def unmark_sound(text):
     """Remove SOUND_MARK from cleaned-up text. Returns (stripped text, the
     mark's index in it or None if there was none)."""
-    i = text.find(SOUND_MARK)
-    clean = text.replace(SOUND_MARK, "").strip()
-    if i < 0:
-        return clean, None
-    at = len(text[:i].strip())     # only one mark is ever placed
-    return clean, (None if at >= len(clean) else at)
+    clean, placed = unmark_sounds(text, ["x"] if SOUND_MARK in text else [])
+    return clean, (placed[0][1] if placed else None)
 
 
 # well-known meme sounds offered as examples when MyInstants is on
@@ -296,11 +348,15 @@ def sound_note(names, rng=random):
     right where they should play - a small local model does that naturally
     (it never wrote [sound: NAME]), and one in the middle of a reply plays
     mid-sentence. A small model copies examples word for word, so the
-    examples are picked at random each time. A MYINSTANTS entry in `names`
-    also offers any sound on MyInstants."""
+    examples are picked at random each time, never from the sounds it used
+    lately (`names.recent`) - and the note itself has no other word in
+    asterisks (it played "*actions*" from "never write *actions*"). A
+    MYINSTANTS entry in `names` also offers any sound on MyInstants."""
     board = [n for n in names if n != MYINSTANTS]
     instants = MYINSTANTS in names
-    pool = board + (MEME_SOUNDS if instants else [])
+    recent = [r for r in getattr(names, "recent", ()) if r]
+    pool = [n for n in board + (MEME_SOUNDS if instants else []) if n.lower() not in recent] \
+        or board + (MEME_SOUNDS if instants else [])
     if not pool:
         return ""
     ex = rng.sample(pool, min(2, len(pool)))
@@ -309,18 +365,21 @@ def sound_note(names, rng=random):
     if board:
         which.append("Server sounds: " + ", ".join(board) + ".")
     if instants:
-        which.append("Any well-known meme sound works too (" + ", ".join(rng.sample(MEME_SOUNDS, 4))
-                     + ", ...).")
+        memes = [m for m in MEME_SOUNDS if m not in recent] or MEME_SOUNDS
+        which.append("Any well-known meme sound works too (" + ", ".join(rng.sample(memes, min(4, len(memes))))
+                     + ", ...) - there are thousands, so think of the one that fits.")
+    if recent:
+        which.append("You've used these lately, so pick different ones: " + ", ".join(recent) + ".")
     if getattr(names, "requests_only", False):
         own = "You played a sound a moment ago, so don't add one on your own right now. "
     else:
-        own = ("Use one where it fits the moment - a punchline, a roast landing, someone's fail, "
-               "right before a reveal - in roughly one reply in three, never more than one per reply. ")
+        own = ("Use them where they fit - a punchline, a roast landing, someone's fail, right before a "
+               "reveal - in most replies, up to three in one reply, and never the same sound twice in a row. ")
     return ("\n\nYou're in a Discord voice call and can play sound effects while you talk. To play "
             f"one, write its name between asterisks at the exact spot it should play, e.g. {examples} - "
             "it plays right there, mid-sentence if you like, then you keep talking. "
             + " ".join(which) + " When someone asks for a sound, always play it. " + own
-            + "Never write *actions* in asterisks - asterisks are only for sounds.")
+            + "Only sound names go between asterisks, nothing else.")
 
 
 # a small model drifts toward its own earlier replies and notes; this goes last
@@ -587,21 +646,22 @@ class Brain:
                 return None
         if not reply:
             return None
-        reply, sound = mark_sound_tag(reply, stars=bool(sounds))
+        reply, sound_names = mark_sound_tags(reply, stars=bool(sounds))
         # strip "[... says]:" prefixes the model sometimes echoes back
         reply = re.sub(r"^\[.*?\]:\s*", "", reply.strip()).strip()
         if ai_cfg.get("stripOffers", True):
             reply = strip_offers(reply)
-        reply, sound_at = unmark_sound(reply)
+        reply, placed = unmark_sounds(reply, sound_names)
         if not reply:
             return None
-        played = bool(sounds and sound)
-        # memory keeps the sound where it played: a small model copies its own
-        # earlier replies, and with the sounds stripped it soon stopped using any
-        self._remember(key, prompt, with_sound(reply, sound, sound_at) if played else reply, ai_cfg)
+        played = bool(sounds and placed)
+        # memory keeps the sounds where they played: a small model copies its
+        # own earlier replies, and with the sounds stripped it soon stopped using any
+        self._remember(key, prompt, with_sounds(reply, placed) if played else reply, ai_cfg)
         reply = Reply(reply)
         if played:
-            reply.sound, reply.sound_at = sound, sound_at
+            reply.sounds = placed
+            reply.sound, reply.sound_at = placed[0]
         return reply
 
     def note_sound(self, key, prompt, name):
