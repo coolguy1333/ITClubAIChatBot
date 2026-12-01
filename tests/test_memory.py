@@ -53,7 +53,7 @@ class MemoryBase(unittest.TestCase):
         self.summaries_asked = []
 
         def fake_ollama(brain, ai_cfg, system, messages, tools=False):
-            if system.startswith("You keep the long-term memory"):
+            if system.startswith(ai.SUMMARY_PROMPT[:40]):
                 self.summaries_asked.append(messages[0]["content"])
                 return f"SUMMARY#{len(self.summaries_asked)}"
             self.systems.append(system)
@@ -115,11 +115,20 @@ class Compression(MemoryBase):
         self.assertEqual(self.summaries_asked, [])
         self.say(self.KEY, "m3")                 # 8 > 6 -> compact, keep 2 (half of 6, even)
         self.assertEqual(len(self.summaries_asked), 1)
-        self.assertIn("user: m0", self.summaries_asked[0])
+        self.assertIn("\nm0\nSteve: reply to m0", self.summaries_asked[0])
         self.assertIn("(none yet)", self.summaries_asked[0])
         hist = self.brain.histories[self.KEY]
         self.assertEqual([m["content"] for m in hist], ["m3", "reply to m3"])
         self.assertEqual(self.brain.summaries[self.KEY], "SUMMARY#1")
+
+    def test_summarizer_sees_steve_by_name_never_as_an_assistant_or_bot(self):
+        for i in range(4):
+            self.say(self.KEY, f"m{i}")
+        asked = self.summaries_asked[0]
+        self.assertIn("Steve: reply to m0", asked)
+        self.assertNotIn("assistant", asked)
+        self.assertNotIn("Discord bot", ai.SUMMARY_PROMPT)
+        self.assertIn("never call him a bot", ai.SUMMARY_PROMPT)
 
     def test_summary_goes_into_the_prompt_and_builds_on_itself(self):
         for i in range(4):

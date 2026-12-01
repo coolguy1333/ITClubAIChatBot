@@ -152,3 +152,37 @@ class MyInstantsOnly(unittest.TestCase):
         self.assertEqual(played, "DJ AIRHORN")
         self.assertEqual(fetch.call_count, 2)
         channel.send_sound.assert_not_awaited()
+
+
+@unittest.skipUnless(HAVE_DEPS, "discord.py / voice deps missing")
+class SoundsAreLogged(unittest.TestCase):
+    def run_(self, coro):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return asyncio.run(coro)
+
+    def test_request_auto_and_random_sounds_land_in_the_activity_log(self):
+        import ai
+        bot, guild, _ = make_bot_and_guild(self)
+        bot.voice_mgr.queue_clip = mock.Mock()
+        clip = (myinstants.Instant("VINE BOOM SOUND", "/media/sounds/vine-boom.mp3"), "/cache/vine-boom.mp3")
+        with mock.patch.object(discord_bot, "log_sound") as log, \
+                mock.patch.object(myinstants, "fetch", return_value=clip):
+            self.run_(bot.handle_sound_request(guild, "play a vine boom", "Sam"))
+            self.run_(bot.play_auto_sound(guild, "myinstants: vine boom"))
+            self.run_(bot.play_auto_sound(guild, "airhorn"))
+        self.assertEqual([c.args for c in log.call_args_list], [
+            (1, "request", "Sam", "play a vine boom", "VINE BOOM SOUND"),
+            (1, "auto", "Steve", "vine boom", "VINE BOOM SOUND"),
+            (1, "auto", "Steve", "airhorn", "airhorn"),
+        ])
+
+    def test_log_sound_writes_a_searchable_row(self):
+        import json, tempfile
+        from pathlib import Path
+        import ai
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(ai, "HISTORY_PATH", Path(d) / "h.jsonl"):
+                ai.log_sound(1, "random", "Steve", "random sound", "Sad Trombone")
+                row = json.loads((Path(d) / "h.jsonl").read_text())
+        self.assertEqual((row["key"], row["source"], row["sound"]), ("voice:1", "sound_random", "Sad Trombone"))
+        self.assertIn("Sad Trombone", row["reply"])

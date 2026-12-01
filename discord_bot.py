@@ -29,7 +29,7 @@ from discord.ext import commands, tasks
 
 import myinstants
 import sound_requests
-from ai import SoundNames
+from ai import SoundNames, log_sound
 from state import (channel_ids, load_config, migrate_to_servers, parse_ids,  # noqa: F401
                    servers, update_config)
 from voice import VoiceManager
@@ -610,7 +610,8 @@ def create_bot(state, brain, broadcaster):
             picked = match_sound(await available_sounds(guild), name, fuzzy=False)
             if picked is not None:
                 auto_sound_at[guild.id] = time.monotonic()
-                await send_sound(channel, picked, "auto-played")
+                if await send_sound(channel, picked, "auto-played") is None:
+                    log_sound(guild.id, "auto", "Steve", name, picked.name)
                 return None
             if not load_config().get("discord", {}).get("myInstants", True):
                 print(f"[soundboard] AI picked unknown sound {name!r} - skipped")
@@ -623,6 +624,7 @@ def create_bot(state, brain, broadcaster):
             return None
         auto_sound_at[guild.id] = time.monotonic()
         print(f"[myinstants] auto-playing {instant.name!r} for {query!r}")
+        log_sound(guild.id, "auto", "Steve", query, instant.name)
         return path
 
     async def voice_follow_up(guild, reply, speak_aloud):
@@ -665,11 +667,12 @@ def create_bot(state, brain, broadcaster):
             print(f"[myinstants] couldn't get the popular sounds: {e}")
             return []
 
-    async def play_random(guild, channel, sound):
+    async def play_random(guild, channel, sound, how="random", user="Steve", asked="random sound"):
         """Play a random pick: a soundboard sound on Discord's soundboard, a
         MyInstants one through Steve's own voice connection."""
         if not isinstance(sound, myinstants.Instant):
-            await send_sound(channel, sound, "random sound")
+            if await send_sound(channel, sound, "random sound") is None:
+                log_sound(guild.id, how, user, asked, sound.name)
             return
         try:
             path = await asyncio.to_thread(myinstants.download, sound.path)
@@ -677,6 +680,7 @@ def create_bot(state, brain, broadcaster):
             print(f"[myinstants] random sound {sound.name!r} - couldn't get it: {e}")
             return
         print(f"[myinstants] random sound {sound.name!r}")
+        log_sound(guild.id, how, user, asked, sound.name)
         voice_mgr.queue_clip(guild.voice_client, path)
 
     async def random_sound_tick(guilds=None, now=None):
@@ -734,7 +738,7 @@ def create_bot(state, brain, broadcaster):
             pick = random.choice(random.choice(pools))
             auto_sound_at[guild.id] = time.monotonic()
             print(f"[sounds] {who} asked for a random sound -> {pick.name!r}")
-            await play_random(guild, channel, pick)
+            await play_random(guild, channel, pick, "request", who, text)
             return pick.name, f"🔊 Playing **{pick.name}**"
         picked = match_sound(board, what)
         if picked is not None:
@@ -743,6 +747,7 @@ def create_bot(state, brain, broadcaster):
             err = await send_sound(channel, picked, "requested")
             if err is not None:
                 return None, f"Couldn't play **{picked.name}** - I need Speak + Use Soundboard here."
+            log_sound(guild.id, "request", who, text, picked.name)
             return picked.name, f"🔊 Playing **{sound_label(picked)}**"
         if not instants_on:
             return None, f'No sound called "{what}" on the soundboard.'
@@ -755,6 +760,7 @@ def create_bot(state, brain, broadcaster):
             return None, "Couldn't reach MyInstants right now."
         auto_sound_at[guild.id] = time.monotonic()
         print(f"[sounds] {who} asked for {what!r} -> MyInstants {instant.name!r}")
+        log_sound(guild.id, "request", who, text, instant.name)
         voice_mgr.queue_clip(guild.voice_client, path)
         return instant.name, f"🔊 Playing **{instant.name}**"
 
@@ -813,6 +819,7 @@ def create_bot(state, brain, broadcaster):
             msg = "Couldn't play that — I can't be muted or deafened in the channel when I use the soundboard."
         else:
             msg = f"🔊 Played **{sound_label(picked)}**"
+            log_sound(guild.id, "command", interaction.user.display_name, f"/soundboard {sound}", picked.name)
         await interaction.response.send_message(msg, ephemeral=True)
 
     @soundboard_cmd.autocomplete("sound")
@@ -857,6 +864,8 @@ def create_bot(state, brain, broadcaster):
             return
         voice_mgr.queue_clip(interaction.guild.voice_client, path)
         print(f"[myinstants] {interaction.user.display_name} played {instant.name!r}")
+        log_sound(interaction.guild_id, "command", interaction.user.display_name, f"/myinstants {sound}",
+                  instant.name)
         await interaction.followup.send(f"🔊 Playing **{instant.name}**", ephemeral=True)
 
     @myinstants_cmd.autocomplete("sound")
