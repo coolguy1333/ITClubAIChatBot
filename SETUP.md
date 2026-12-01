@@ -97,10 +97,10 @@ DMs with the admin always work regardless of the lockdown.
 | Field | What |
 | --- | --- |
 | `discord.autoSoundboard` | `true` (default) = while Steve is in voice, the AI may play a fitting soundboard sound with a reply on its own |
-| `discord.soundboardCooldownSeconds` | at most one automatic sound per server this often (default 30) |
-| `discord.randomSoundboard` | `true` = play a random soundboard sound every so often while Steve is in voice with people (default `false`; officers can also use `/randomsounds`) |
+| `discord.soundboardCooldownSeconds` | at most one sound picked **on his own** per server this often (default 30); sounds people ask for ("Steve, play the vine boom") always play |
+| `discord.randomSoundboard` | `true` = play a random sound every so often while Steve is in voice with people: half the time a soundboard sound, half the time a popular MyInstants one when `discord.myInstants` is on (default `false`; officers can also use `/randomsounds`) |
 | `discord.randomSoundIntervalMinutes` | how often the random sound plays, in minutes (default 10, minimum 0.5) |
-| `discord.myInstants` | `true` (default) = the AI may also pick any sound from myinstants.com (`/myinstants` works either way). These play through Steve's own voice connection, not Discord's soundboard: ffmpeg needed, no extra permissions |
+| `discord.myInstants` | `true` (default) = the AI may also pick any sound from myinstants.com, and random sounds include popular ones (`/myinstants` works either way). These play through Steve's own voice connection, not Discord's soundboard: ffmpeg needed, no extra permissions |
 | `discord.myInstantsMaxSeconds` | MyInstants clips are cut off after this many seconds (default 10, 1–60) |
 | `discord.myInstantsVolume` | MyInstants clip volume, 1 = unchanged (default 0.5 — many meme sounds are very loud) |
 
