@@ -28,6 +28,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import myinstants
+import sound_requests
 from ai import SoundNames
 from state import (channel_ids, load_config, migrate_to_servers, parse_ids,  # noqa: F401
                    servers, update_config)
@@ -77,9 +78,14 @@ def match_sound(sounds, query, fuzzy=True):
     for s in sounds:
         if s.name.lower() == low:
             return s
+    key = sound_requests.norm(q)       # "Arby's" finds "Arbys"
+    if key:
+        for s in sounds:
+            if sound_requests.norm(s.name) == key:
+                return s
     if fuzzy:
         for s in sounds:
-            if low in s.name.lower():
+            if low in s.name.lower() or (key and key in sound_requests.norm(s.name)):
                 return s
     return None
 
@@ -369,6 +375,12 @@ def create_bot(state, brain, broadcaster):
             clean = re.sub(rf"<@!?{bot.user.id}>", "Steve", text).strip()
             who = message.author.display_name + (" (an officer)" if is_admin(message.author.id) else "")
             prompt = f"[{who} says in Discord chat]: {clean}"
+
+            # "Steve, play a vine boom" while he's in voice: just play it
+            handled = await handle_sound_request(message.guild, clean, message.author.display_name)
+            if handled is not None:
+                await message.reply(handled[1], mention_author=False)
+                return
 
             # create the thread (if this channel is configured for it) BEFORE
             # asking the AI, so the very first answer is keyed to the thread's
@@ -693,12 +705,61 @@ def create_bot(state, brain, broadcaster):
         except Exception as e:      # an exception would stop the loop for good
             print(f"[soundboard] random sound check failed: {e}")
 
+    # sound requests: "Steve, play a vine boom" / "play a random sound" is
+    # handled here, before the AI - a small local model rarely writes the
+    # [sound: ...] tag (it says "boom!" or "I don't have that sound"), so a
+    # request plays for sure. A soundboard name comes first, then MyInstants.
+    async def handle_sound_request(guild, text, who=""):
+        """If `text` asks Steve to play a sound and he's in voice in `guild`,
+        play it. Returns None when it isn't a request (the AI answers as
+        usual), else (played name or None, a short message for the user)."""
+        req = sound_requests.parse(text)
+        channel = voice_channel_in(guild)
+        if req is None or channel is None:
+            return None
+        dcfg = load_config().get("discord", {})
+        instants_on = dcfg.get("myInstants", True)
+        kind, what = req
+        board = await available_sounds(guild)
+        if kind == "random":
+            pools = [p for p in (board, await popular_instants(dcfg) if instants_on else []) if p]
+            if not pools:
+                return None, "I've got no sounds to play right now."
+            pick = random.choice(random.choice(pools))
+            auto_sound_at[guild.id] = time.monotonic()
+            print(f"[sounds] {who} asked for a random sound -> {pick.name!r}")
+            await play_random(guild, channel, pick)
+            return pick.name, f"🔊 Playing **{pick.name}**"
+        picked = match_sound(board, what)
+        if picked is not None:
+            auto_sound_at[guild.id] = time.monotonic()
+            print(f"[sounds] {who} asked for {what!r} -> soundboard {picked.name!r}")
+            err = await send_sound(channel, picked, "requested")
+            if err is not None:
+                return None, f"Couldn't play **{picked.name}** - I need Speak + Use Soundboard here."
+            return picked.name, f"🔊 Playing **{sound_label(picked)}**"
+        if not instants_on:
+            return None, f'No sound called "{what}" on the soundboard.'
+        try:
+            instant, path = await asyncio.to_thread(myinstants.fetch, what)
+        except LookupError:
+            return None, f'Couldn\'t find a "{what}" sound.'
+        except Exception as e:
+            print(f"[sounds] {who} asked for {what!r} - MyInstants failed: {e}")
+            return None, "Couldn't reach MyInstants right now."
+        auto_sound_at[guild.id] = time.monotonic()
+        print(f"[sounds] {who} asked for {what!r} -> MyInstants {instant.name!r}")
+        voice_mgr.queue_clip(guild.voice_client, path)
+        return instant.name, f"🔊 Playing **{instant.name}**"
+
     # test seams (the real wiring is the voice_mgr hooks below)
+    bot.handle_sound_request = handle_sound_request
     bot.random_sound_tick = random_sound_tick
     bot.auto_sound_names = auto_sound_names
     bot.play_auto_sound = play_auto_sound
     voice_mgr.sound_names = auto_sound_names
     voice_mgr.play_sound = play_auto_sound
+    voice_mgr.sound_request = handle_sound_request
 
     @bot.tree.command(name="soundboard",
                       description="Steve plays a soundboard sound in his voice channel (blank = list them)")
