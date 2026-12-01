@@ -21,7 +21,9 @@ A single-process Discord bot that acts as an AI assistant for the IT Club.
   screen in the club room). Nothing here is Discord-specific; it's just an
   optional viewer.
 - **Voice calls** — `/join` while you're in a voice channel and Steve hops in,
-  transcribes everyone locally with Vosk (no cloud STT), and only replies
+  transcribes everyone locally (no cloud STT) with NVIDIA's Parakeet model
+  by default — good with accents and cheap mics — or the older Vosk model
+  (`voice.sttEngine = "vosk"`), and only replies
   when someone actually says "steve" or "hey steve" (`voice.requireWakeWord`)
   — otherwise he just listens quietly. Replies through the AI and speaks
   back with TTS — the natural-sounding local Piper neural voice by default,
@@ -39,6 +41,14 @@ A single-process Discord bot that acts as an AI assistant for the IT Club.
   Turn on `discord.randomSoundboard` (admin UI, or `/randomsounds on`) and
   he also plays a random sound every `discord.randomSoundIntervalMinutes`
   (default 10) while he's in voice with people.
+  **MyInstants:** `/myinstants <sound>` plays any sound from
+  [myinstants.com](https://www.myinstants.com) (type to search), and the AI
+  can pick those for its replies too, just like soundboard sounds. They play
+  through Steve's own voice connection (not Discord's soundboard), so they
+  need ffmpeg but no extra permissions; clips are cut to
+  `discord.myInstantsMaxSeconds` (default 10) at `discord.myInstantsVolume`
+  (default 0.5) and cached in `myinstants-cache/`. Turn off with
+  `discord.myInstants`.
   Auto-reconnects if the connection drops, and auto-leaves once every human
   has left the channel.
 - **System-prompt modes** — define as many modes as you like (a relaxed
@@ -226,6 +236,7 @@ python -m unittest discover -s tests
 | `/status` | everyone | Mode, AI provider, voice status |
 | `/join` / `/leave` | everyone | Steve joins/leaves your voice channel |
 | `/soundboard [sound]` | everyone (in Steve's voice channel) | Steve plays a soundboard sound; blank lists them. Needs the **Speak** + **Use Soundboard** permissions (and **Use External Sounds** for other servers' sounds) |
+| `/myinstants <sound>` | everyone (in Steve's voice channel) | Steve plays a sound from myinstants.com (type to search) through his own voice |
 | `/hallucination [phrase]` | everyone | Teach Steve to ignore a noise phrase |
 | `/say <text>` | officer | Steve posts it on the live display |
 | `/mode <name>` | officer | Switch to any defined system-prompt mode |
@@ -240,7 +251,7 @@ python -m unittest discover -s tests
 gui.py           # tkinter control panel (start/stop, log, chat, say)
 run.py           # launcher — starts everything in one process
 discord_bot.py   # Discord bot (DMs, channel chat, slash commands)
-voice.py         # voice-call capture + Vosk transcription + TTS replies
+voice.py         # voice-call capture + Parakeet/Vosk transcription + TTS replies
 ai.py            # Ollama/Claude brain with per-conversation history
 widget_server.py # WebSocket + HTTP bridge for the live display + admin UI
 widget.html       # optional browser display (speech bubble + browser TTS)

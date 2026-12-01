@@ -34,6 +34,8 @@
     "toolMaxChars": 6000
   },
   "voice": {
+    "sttEngine": "parakeet",
+    "parakeetModel": "nemo-parakeet-tdt-0.6b-v3",
     "voskModelPath": "./vosk-model-en-us-0.42-gigaspeech",
     "energyThreshold": 200,
     "pauseThreshold": 1.5,
@@ -56,6 +58,9 @@
     "soundboardCooldownSeconds": 30,
     "randomSoundboard": false,
     "randomSoundIntervalMinutes": 10,
+    "myInstants": true,
+    "myInstantsMaxSeconds": 10,
+    "myInstantsVolume": 0.5,
     "respondToName": true,
     "replyToAllDMs": true,
     "replyCooldownSeconds": 8,

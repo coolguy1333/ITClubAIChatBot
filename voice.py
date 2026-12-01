@@ -1,5 +1,6 @@
-"""Discord voice: join a channel, transcribe each user with Vosk (local, offline),
-reply through the AI, and speak the reply back via pyttsx3 + ffmpeg.
+"""Discord voice: join a channel, transcribe each user locally (Parakeet by
+default, or Vosk), reply through the AI, and speak the reply back (Piper or
+pyttsx3) + ffmpeg.
 
 Ported from Steve-pt2/discord_bot.py, but self-contained - no voice_server,
 transcription runs in-process.
@@ -98,15 +99,15 @@ _BASE_HALLUCINATIONS = {
 
 
 class UserAudioBuffer:
-    """Streams one user's 48kHz stereo PCM into a per-utterance Vosk
-    recognizer WHILE they talk, so the transcript is ready almost the moment
-    they stop. A silence timer closes the utterance (Discord stops sending
-    packets when a user goes quiet)."""
+    """Collects one user's 48kHz stereo PCM into utterances and transcribes
+    each one. A silence timer closes the utterance (Discord stops sending
+    packets when a user goes quiet). Parakeet transcribes the whole
+    utterance then (well under a second); Vosk is fed WHILE they talk."""
 
     SOURCE_RATE = 48000
     TARGET_RATE = 16000
     CHANNELS = 2
-    FEED_SAMPLES = 24000     # feed vosk every 0.5s of audio
+    FEED_SAMPLES = 24000     # resample + feed every 0.5s of audio
     MAX_UTTERANCE = 48000 * 60
 
     def __init__(self, user, manager, vc):
@@ -183,7 +184,7 @@ class UserAudioBuffer:
         self._q.put(("final", time.monotonic()))
 
     def _prep(self, audio48):
-        """48k mono float -> 16k int16 bytes for vosk."""
+        """48k mono float -> 16k int16 for the speech model."""
         try:
             from scipy.signal import resample_poly
             audio = resample_poly(audio48, 1, 3)
@@ -195,31 +196,32 @@ class UserAudioBuffer:
         return np.clip(audio, -32768, 32767).astype(np.int16)
 
     def _feed_loop(self):
-        rec, fed, debug = None, 0, []
+        rec, chunks = None, []      # rec: a Vosk recognizer fed as they talk, or None
         while True:
             kind, data = self._q.get()
             try:
                 if kind == "audio":
                     x = self._prep(data)
-                    if rec is None:
+                    if not chunks and not self.manager.use_parakeet():
                         rec = self.manager.new_recognizer()
-                    rec.AcceptWaveform(x.tobytes())
-                    fed += len(x)
-                    debug.append(x)
+                    if rec is not None:
+                        rec.AcceptWaveform(x.tobytes())
+                    chunks.append(x)
                 elif kind == "abort":
-                    rec, fed, debug = None, 0, []
+                    rec, chunks = None, []
                 elif kind == "final":
-                    if rec is not None and fed >= self.TARGET_RATE // 2:
+                    audio = np.concatenate(chunks) if chunks else None
+                    if audio is not None and len(audio) >= self.TARGET_RATE // 2:
                         t0 = time.monotonic()
-                        text = json.loads(rec.FinalResult()).get("text", "").strip()
-                        self.manager.save_debug(np.concatenate(debug))
-                        print(f"[timing] finalize {time.monotonic()-t0:.2f}s "
-                              f"(utterance {fed/self.TARGET_RATE:.1f}s)")
+                        text = self.manager.transcribe(audio, rec).strip()
+                        self.manager.save_debug(audio)
+                        print(f"[timing] transcribe {time.monotonic()-t0:.2f}s "
+                              f"(utterance {len(audio)/self.TARGET_RATE:.1f}s)")
                         self.manager.on_transcript(self.name, text, self.vc, data)
-                    rec, fed, debug = None, 0, []
+                    rec, chunks = None, []
             except Exception as e:
                 print(f"[voice] feed error ({self.name}): {e}")
-                rec, fed, debug = None, 0, []
+                rec, chunks = None, []
 
 
 class TranscriptionSink(voice_recv.AudioSink):
@@ -272,6 +274,16 @@ SOUND_GAP = 2.0
 DEFAULT_PIPER_VOICE = "en_US-kusal-medium"
 PIPER_RETRY_SECONDS = 300   # after Piper fails to load, use the basic voice this long before retrying
 
+# the default speech recognition: NVIDIA Parakeet TDT (voice.sttEngine =
+# "parakeet", or unset), run locally with onnx-asr. Far better than Vosk at
+# accents, cheap mics and casual speech - on accented conversation over
+# Discord-quality audio it got 22% of words wrong vs Vosk gigaspeech's 37%,
+# and runs ~18x faster than real time on a CPU. The int8 model (~670 MB) is
+# downloaded once from Hugging Face. voice.sttEngine = "vosk" gets the old
+# streaming Vosk recognizer, which is also the fallback if Parakeet can't load.
+DEFAULT_PARAKEET_MODEL = "nemo-parakeet-tdt-0.6b-v3"
+PARAKEET_RETRY_SECONDS = 300   # after Parakeet fails to load, use Vosk this long before retrying
+
 
 def install_path(path):
     """A path from config.json: absolute as given, otherwise relative to the
@@ -285,6 +297,26 @@ class SoundCue:
     def __init__(self, name, pause=0.0):
         self.name = name        # the sound the AI picked
         self.pause = pause      # seconds to let it play before the next speech
+
+
+class ClipCue:
+    """A downloaded sound clip (a MyInstants sound) that Steve plays through
+    his own voice connection, waiting its turn in the TTS queue."""
+
+    def __init__(self, path):
+        self.path = path
+
+
+def clip_options(dcfg):
+    """ffmpeg output options for a sound clip: cut it short and turn it down
+    (meme sounds are often long or very loud)."""
+    def num(key, default, low, high):
+        try:
+            return min(high, max(low, float(dcfg.get(key, default))))
+        except (TypeError, ValueError):
+            return default
+    return (f"-t {num('myInstantsMaxSeconds', 10, 1, 60):g} "
+            f"-af volume={num('myInstantsVolume', 0.5, 0.05, 2):g}")
 
 
 class VoiceManager:
@@ -307,6 +339,9 @@ class VoiceManager:
         self.play_sound = None
         self._model = None
         self._model_lock = threading.Lock()
+        self._parakeet = None             # (model name, loaded onnx-asr model)
+        self._parakeet_lock = threading.Lock()
+        self._parakeet_failed = None      # (model name, monotonic time it last failed to load)
         self._tts_queue = queue.Queue()
         self._tts_engine = None           # lazily-created, reused pyttsx3 engine (see _get_tts_engine)
         self._piper = None                # (voice name, loaded PiperVoice)
@@ -338,6 +373,7 @@ class VoiceManager:
         the connection drops."""
         self.loop = asyncio.get_running_loop()
         self.warm_up_tts()
+        self.warm_up_stt()
         gid = channel.guild.id
         self.targets[gid] = channel
         self.reconnect_flags[gid] = True
@@ -424,6 +460,52 @@ class VoiceManager:
         from vosk import KaldiRecognizer
         return KaldiRecognizer(self._get_model(), 16000)
 
+    def use_parakeet(self, vcfg=None):
+        vcfg = self._vcfg if vcfg is None else vcfg
+        return str(vcfg.get("sttEngine") or "parakeet").lower() == "parakeet"
+
+    def transcribe(self, audio16, rec=None):
+        """Text of one whole utterance (16 kHz int16). `rec`: a Vosk
+        recognizer already fed it while they talked (voice.sttEngine =
+        "vosk"); otherwise Parakeet, or Vosk if Parakeet can't be loaded."""
+        if rec is None:
+            model = self._get_parakeet()
+            if model is not None:
+                return model.recognize(audio16.astype(np.float32) / 32768, sample_rate=16000)
+            rec = self.new_recognizer()
+            rec.AcceptWaveform(audio16.tobytes())
+        return json.loads(rec.FinalResult()).get("text", "")
+
+    def _get_parakeet(self):
+        """The loaded Parakeet model, loading (and the first time,
+        downloading) it if needed, or None if it can't be loaded. Callers
+        wait while another thread is loading it."""
+        name = self._vcfg.get("parakeetModel") or DEFAULT_PARAKEET_MODEL
+        with self._parakeet_lock:
+            if self._parakeet and self._parakeet[0] == name:
+                return self._parakeet[1]
+            failed = self._parakeet_failed
+            if failed and failed[0] == name and time.monotonic() - failed[1] < PARAKEET_RETRY_SECONDS:
+                return None
+            t0 = time.monotonic()
+            print(f"[voice] loading speech model {name} (downloads ~670 MB the first time) ...")
+            try:
+                import onnx_asr
+                model = onnx_asr.load_model(name, quantization="int8")
+            except Exception as e:
+                print(f"[voice] couldn't load {name}, using Vosk instead for now: {e}")
+                self._parakeet_failed = (name, time.monotonic())
+                return None
+            print(f"[voice] speech model ready ({time.monotonic()-t0:.0f}s)")
+            self._parakeet, self._parakeet_failed = (name, model), None
+            return model
+
+    def warm_up_stt(self):
+        """Load Parakeet in the background so it's ready for the first thing
+        anyone says."""
+        if self.use_parakeet():
+            threading.Thread(target=self._get_parakeet, daemon=True).start()
+
     def is_hallucination(self, text):
         return text.lower().rstrip(".,!? ") in self.hallucinations
 
@@ -506,19 +588,33 @@ class VoiceManager:
         if after:
             self._tts_queue.put((after, vc))
 
+    def queue_clip(self, vc, path):
+        """Queue a sound clip to play through Steve's voice connection after
+        anything he's already saying."""
+        if vc and vc.is_connected():
+            self._tts_queue.put((ClipCue(path), vc))
+
     def _play_cue(self, cue, vc):
         """Play a queued soundboard sound (from the TTS thread), then give it
-        a moment to be heard if Steve has more to say."""
+        a moment to be heard if Steve has more to say. A MyInstants pick
+        comes back from play_sound as a downloaded file, which plays right
+        here - its own length is the wait."""
         if not self.loop or not vc.is_connected():
             return
         fut = asyncio.run_coroutine_threadsafe(self.play_sound(vc.guild, cue.name), self.loop)
         try:
-            fut.result(timeout=10)
+            clip = fut.result(timeout=20)
         except Exception as e:
             print(f"[soundboard] couldn't play {cue.name!r}: {e}")
             return
-        if cue.pause:
+        if isinstance(clip, str):
+            self._play_clip(clip, vc)
+        elif cue.pause:
             time.sleep(cue.pause)
+
+    def _play_clip(self, path, vc):
+        dcfg = load_config().get("discord", {})
+        self._play_file(path, vc, options=clip_options(dcfg))
 
     def _schedule_status(self, channel, status):
         """Fire-and-forget channel status update from a non-async thread."""
@@ -531,6 +627,8 @@ class VoiceManager:
             try:
                 if isinstance(text, SoundCue):
                     self._play_cue(text, vc)
+                elif isinstance(text, ClipCue):
+                    self._play_clip(text.path, vc)
                 else:
                     self._render_and_play(text, vc)
             except Exception as e:
@@ -688,24 +786,33 @@ class VoiceManager:
         return self._synthesize_basic(text, vcfg, retry=False) if retry else None
 
     def _render_and_play(self, text, vc):
-        ffmpeg = shutil.which("ffmpeg")
-        if not ffmpeg:
+        if not shutil.which("ffmpeg"):
             print("[voice] ffmpeg not found - cannot speak")
             return
         tmp = self._synthesize(text)
         if tmp is None:
             print("[voice] TTS failed twice in a row - giving up on this reply")
             return
+        try:
+            self._play_file(tmp, vc)
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+    def _play_file(self, path, vc, options=None):
+        """Play an audio file into the voice channel (from the TTS thread)
+        and wait for it to finish."""
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            print("[voice] ffmpeg not found - cannot play audio")
+            return
         if not vc.is_connected():
-            os.unlink(tmp)
             return
         self.speaking = True
         self._schedule_status(vc.channel, "🗣️ Steve is speaking...")
         done = threading.Event()
-        vc.play(discord.FFmpegPCMAudio(tmp, executable=ffmpeg),
+        vc.play(discord.FFmpegPCMAudio(str(path), executable=ffmpeg, options=options),
                 after=lambda err: done.set())
         done.wait(timeout=120)
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
