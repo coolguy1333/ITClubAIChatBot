@@ -7,6 +7,7 @@ transcription runs in-process.
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import queue
@@ -331,6 +332,7 @@ class VoiceManager:
         self.reconnect_flags = {}        # guild_id -> bool
         self.targets = {}                # guild_id -> channel Steve should be in
         self._loops = {}                 # guild_id -> its one reconnect task
+        self._vcs = {}                   # guild_id -> the connection Steve made last
         self.last_transcription = {}     # display name -> last raw text
         # soundboard hooks, set by discord_bot: sound names the AI may pick
         # for a reply (async, guild -> list or None), and playing its pick
@@ -389,18 +391,39 @@ class VoiceManager:
     async def _connect(self, channel, bot):
         # one voice channel per server: leave any other channel in THIS
         # server, but stay in the other servers' channels
-        for vc in list(bot.voice_clients):
-            if vc.guild == channel.guild:
-                await vc.disconnect(force=True)
+        await self._drop_old(channel.guild, bot)
         vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
+        self._vcs[channel.guild.id] = vc
         vc.listen(TranscriptionSink(self, vc, bot.user.id))
         print(f"[voice] joined {channel.name} ({channel.id})")
         await self._set_channel_status(channel, "🎙️ Steve is listening")
         return vc
 
+    async def _drop_old(self, guild, bot):
+        """Shut every old connection in `guild`, including the last one Steve
+        made even if discord.py no longer lists it. A connection left out of
+        bot.voice_clients still sits in discord.py's own reconnect wait; when
+        that wait ends it disconnects, which kicks the NEW connection out of
+        the channel (close 4014) - an endless leave/join every ~30s."""
+        old = [vc for vc in bot.voice_clients if vc.guild == guild]
+        mine = self._vcs.pop(guild.id, None)
+        if mine is not None and mine not in old:
+            old.append(mine)
+        for vc in old:
+            try:
+                # a stale connection may never get Discord's "you left"
+                # confirmation it waits for - don't hang the loop on it
+                await asyncio.wait_for(vc.disconnect(force=True), timeout=5)
+            except Exception as e:
+                print(f"[voice] closing old connection: {e!r}")
+
     async def leave(self, guild):
         self.reconnect_flags[guild.id] = False
         self.targets.pop(guild.id, None)
+        mine = self._vcs.pop(guild.id, None)
+        if mine is not None and mine is not guild.voice_client:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(mine.disconnect(force=True), timeout=5)
         if guild.voice_client:
             channel = guild.voice_client.channel
             await guild.voice_client.disconnect(force=True)
@@ -417,21 +440,31 @@ class VoiceManager:
             print(f"[voice] couldn't set channel status (needs 'Set Voice "
                   f"Channel Status' permission + a recent discord.py): {e}")
 
+    # discord.py handles short drops itself (moved, voice server change) and
+    # isn't "connected" while it does; only step in once it has had this long
+    RECONNECT_GRACE = 20
+
     async def _reconnect_loop(self, bot, guild):
         """One per server. Reconnects to the server's CURRENT target if the
         connection drops - never to a channel from an earlier join. If
         someone drags Steve to another channel, that becomes the target."""
         await asyncio.sleep(5)
+        down_since = None
         while self.reconnect_flags.get(guild.id, False):
             target = self.targets.get(guild.id)
             if target is None:
                 break
             vc = discord.utils.get(bot.voice_clients, guild=guild)
+            now = time.monotonic()
             if vc is not None and vc.is_connected():
+                down_since = None
                 here = getattr(vc, "channel", None)
                 if here is not None and here.id != target.id:
                     self.targets[guild.id] = here          # moved by someone: follow
+            elif vc is not None and (down_since is None or now - down_since < self.RECONNECT_GRACE):
+                down_since = down_since or now              # discord.py is reconnecting
             else:
+                down_since = None
                 print(f"[voice] dropped - reconnecting to {target.name}...")
                 try:
                     await self._connect(target, bot)

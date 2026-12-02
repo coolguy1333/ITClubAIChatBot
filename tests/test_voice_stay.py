@@ -119,6 +119,41 @@ class ReconnectLoop(unittest.IsolatedAsyncioTestCase):
             await self.spin()
         self.assertIs(self.vm.targets[GANG], o_bloc)
 
+    async def test_unlisted_old_connection_is_closed_before_rejoining(self):
+        # discord.py dropped the old connection from its list while it still
+        # waits to reconnect; left alive it kicks the new one 30s later
+        lounge = self.chan(2, "Lounge")
+        with contextlib.redirect_stdout(io.StringIO()):
+            await self.vm.join(lounge, self.bot)
+            old = self.bot.voice_clients[0]
+            old.connected = False
+            self.bot.voice_clients.clear()
+            old.disconnect = mock.AsyncMock()
+            await self.spin()
+        old.disconnect.assert_awaited_once_with(force=True)
+        self.assertEqual(self.connects, ["Lounge", "Lounge"])
+        self.assertIs(self.vm._vcs[GANG], self.bot.voice_clients[0])
+
+    async def test_waits_while_discord_py_reconnects_itself(self):
+        lounge = self.chan(2, "Lounge")
+        clock = [1000.0]
+        with mock.patch.object(voice, "time", NS(monotonic=lambda: clock[0])), \
+                contextlib.redirect_stdout(io.StringIO()):
+            await self.vm.join(lounge, self.bot)
+            vc = self.bot.voice_clients[0]
+            vc.connected = False                                 # still listed: resuming
+            await self.spin(100)
+            self.assertEqual(self.connects, ["Lounge"])          # left alone in the grace time
+            vc.connected = True                                  # discord.py got it back
+            clock[0] += 60
+            await self.spin(100)
+            self.assertEqual(self.connects, ["Lounge"])
+            vc.connected = False                                 # down for good this time
+            await self.spin(20)
+            clock[0] += voice.VoiceManager.RECONNECT_GRACE + 1
+            await self.spin(100)
+        self.assertEqual(self.connects, ["Lounge", "Lounge"])
+
     async def test_leave_stops_the_loop(self):
         brazil = self.chan(1, "brazil")
         with contextlib.redirect_stdout(io.StringIO()):
