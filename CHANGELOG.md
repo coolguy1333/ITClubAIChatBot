@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.10.0...v1.10.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **voice:** stop the leave/join loop every 30 seconds ([7bed031](https://github.com/coolguy1333/ITClubAIChatBot/commit/7bed031e9fdb2cd29ba4103295f79d5b5b69d8fc))
+* **voice:** stop the leave/join loop every 30 seconds ([e30b1e7](https://github.com/coolguy1333/ITClubAIChatBot/commit/e30b1e7fa2b6e7b220335d609d6a206270d00d46))
+
 ## [1.10.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.9.0...v1.10.0) (2026-12-01)
 
 
