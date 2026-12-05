@@ -10,7 +10,7 @@ A single-process Discord bot that acts as an AI assistant for the IT Club.
   conversation memory. (This uses the official bot token, *not* a self-bot —
   self-bots are against Discord ToS and can get your personal account banned.)
 - **Server chat** — in server channels Steve answers @mentions and any
-  message that *starts* with "steve" (`discord.respondToName`). Designate
+  message that *starts* with "steve" or "jarvis" (`discord.respondToName`). Designate
   one channel (`discord.alwaysRespondChannelId`) as a dedicated Q&A channel
   where he answers every message — no name or /ask needed. Channels listed
   in `discord.threadReplyChannelIds` get replies in a thread instead, and
@@ -24,7 +24,7 @@ A single-process Discord bot that acts as an AI assistant for the IT Club.
   transcribes everyone locally (no cloud STT) with NVIDIA's Parakeet model
   by default — good with accents and cheap mics — or the older Vosk model
   (`voice.sttEngine = "vosk"`), and only replies
-  when someone actually says "steve" or "hey steve" (`voice.requireWakeWord`)
+  when someone actually says "steve", "hey steve" or "jarvis" (`voice.requireWakeWord`)
   — otherwise he just listens quietly. Replies through the AI and speaks
   back with TTS — the natural-sounding local Piper neural voice by default,
   or the old basic pyttsx3 voice if you prefer (`/tts basic`). `/leave` to kick him out,
