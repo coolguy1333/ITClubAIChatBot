@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.11.0...v1.12.0) (2026-12-05)
+
+
+### Features
+
+* friendly Jarvis persona, separate from Steve ([ba61b18](https://github.com/coolguy1333/ITClubAIChatBot/commit/ba61b1830f3413c839c5bd61e7ba9ea6c775dc94))
+* friendly Jarvis persona, separate from Steve ([0ba2e43](https://github.com/coolguy1333/ITClubAIChatBot/commit/0ba2e43d021e0963559957e97f9611d6f1d09803))
+
 ## [1.11.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.10.2...v1.11.0) (2026-12-05)
 
 
