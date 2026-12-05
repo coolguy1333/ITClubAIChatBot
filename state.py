@@ -158,7 +158,8 @@ def migrate_to_servers(dcfg, channel_guild, guild_name=lambda gid: ""):
 
 def key_parts(key):
     """Conversation key -> (guild_id, channel_id). Keys look like
-    "guild:<guild>:<channel>", "voice:<guild>", "dm:<user>" or "gui"."""
+    "guild:<guild>:<channel>", "voice:<guild>", "dm:<user>" or "gui", each
+    with ":jarvis" on the end when someone called him Jarvis."""
     parts = str(key).split(":")
     if parts[0] == "guild" and len(parts) >= 3:
         return parts[1], parts[2]

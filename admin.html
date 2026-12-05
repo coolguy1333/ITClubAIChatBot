@@ -270,6 +270,8 @@
     </div>
     <label>Base system prompt</label>
     <textarea id="ai_systemPrompt" rows="4"></textarea>
+    <label>Jarvis prompt (friendly persona when someone says "Jarvis" - blank = built-in)</label>
+    <textarea id="ai_jarvisPrompt" rows="4" placeholder="built-in friendly Jarvis prompt"></textarea>
     <div class="save-row">
       <button onclick="saveConfig()">Save changes</button>
       <button class="secondary" onclick="closeModal()">Cancel</button>
@@ -527,6 +529,7 @@ async function loadConfig() {
   set('ai_ollamaUrl', ai.ollamaUrl || '');
   set('ai_historyLength', ai.historyLength ?? 20);
   set('ai_systemPrompt', ai.systemPrompt || '');
+  set('ai_jarvisPrompt', ai.jarvisPrompt || '');
 
   renderProfiles(prof);
 
@@ -644,6 +647,7 @@ async function saveConfig() {
       provider: val('ai_provider'), model: val('ai_model'), claudeModel: val('ai_claudeModel'),
       ollamaUrl: val('ai_ollamaUrl'), historyLength: parseInt(val('ai_historyLength')) || 20,
       systemPrompt: val('ai_systemPrompt'),
+      jarvisPrompt: val('ai_jarvisPrompt'),
     },
     profiles: collectProfiles(),
     discord: {
