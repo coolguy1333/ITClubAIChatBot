@@ -260,3 +260,38 @@ class BotWithServers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Jarvis(unittest.TestCase):
+    """'Jarvis' = the friendly persona with its own memory; Steve is untouched."""
+
+    def brain(self):
+        import ai
+        return ai.Brain(state.State({"profiles": {"mode": "casual"}}))
+
+    def test_jarvis_key_gets_the_friendly_prompt_and_steve_keeps_his(self):
+        import ai
+        cfg = {"ai": {}, "discord": {"servers": {"1": {"systemPrompt": "You are mean Steve."}}}}
+        b = self.brain()
+        self.assertEqual(b.system_prompt_for("voice:1", cfg), "You are mean Steve.")
+        self.assertEqual(b.system_prompt_for("guild:1:2", cfg), "You are mean Steve.")
+        self.assertEqual(b.system_prompt_for(ai.jarvis_key("voice:1"), cfg), ai.JARVIS_PROMPT)
+        cfg["ai"]["jarvisPrompt"] = "You are nice Jarvis."
+        self.assertEqual(b.system_prompt_for(ai.jarvis_key("guild:1:2"), cfg), "You are nice Jarvis.")
+
+    def test_keys(self):
+        import ai
+        self.assertEqual(ai.jarvis_key("voice:1"), "voice:1:jarvis")
+        self.assertEqual(ai.jarvis_key("voice:1:jarvis"), "voice:1:jarvis")
+        self.assertEqual(state.key_parts("voice:1:jarvis"), ("1", None))
+        self.assertEqual(state.key_parts("guild:1:2:jarvis"), ("1", "2"))
+        self.assertFalse(ai.is_jarvis_key("voice:1"))
+
+    def test_called_jarvis(self):
+        try:
+            import discord_bot
+        except Exception:
+            self.skipTest("discord.py missing")
+        self.assertTrue(discord_bot.called_jarvis("Jarvis, help me"))
+        self.assertFalse(discord_bot.called_jarvis("steve, help me"))
+        self.assertFalse(discord_bot.called_jarvis("I asked jarvis"))

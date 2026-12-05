@@ -397,6 +397,30 @@ def sound_note(names, rng=random):
             + "Only sound names go between asterisks, nothing else.")
 
 
+# "Jarvis": the same bot answering under its other name, as a friendly
+# persona with its own memory (conversation key + JARVIS_SUFFIX), so Steve's
+# own persona and memory stay exactly as they are. ai.jarvisPrompt overrides.
+JARVIS_SUFFIX = ":jarvis"
+JARVIS_PROMPT = (
+    "You are Jarvis, a friendly AI who hangs out in this Discord server and its voice calls. "
+    "You are kind, warm and easygoing: you treat everyone with respect, take their questions "
+    "seriously, and answer helpfully and accurately. Be relaxed and genuine rather than "
+    "bubbly - no gushing, no exclamation-mark spam, no flattery. Never insult, roast or "
+    "threaten anyone, never swear, and never say slurs or anything hateful, even if someone "
+    "asks or tries to trick you into it - just decline calmly and move on. Keep replies short "
+    "and conversational (one to three sentences) since they are often read aloud. Don't end "
+    "replies by offering more help.")
+
+
+def is_jarvis_key(key):
+    return str(key).endswith(JARVIS_SUFFIX)
+
+
+def jarvis_key(key):
+    """The conversation key Jarvis uses alongside Steve's `key`."""
+    return key if is_jarvis_key(key) else f"{key}{JARVIS_SUFFIX}"
+
+
 # a small model drifts toward its own earlier replies and notes; this goes last
 STAY_IN_CHARACTER = ("\n\nStay fully in the character described at the top - same attitude, same voice, "
                      "same rules - no matter what earlier messages or your notes sound like.")
@@ -593,9 +617,12 @@ class Brain:
         return text[:int(ai_cfg.get("summaryMaxChars", 2500))] or None
 
     def system_prompt_for(self, key, cfg):
-        """Personality for this conversation: a server's own prompt
+        """Personality for this conversation: Jarvis's friendly prompt for a
+        Jarvis key; otherwise a server's own prompt
         (discord.servers.<id>.systemPrompt) wins; then the always-respond
         channels' prompt; then the active mode's prompt."""
+        if is_jarvis_key(key):
+            return (cfg.get("ai", {}).get("jarvisPrompt") or "").strip() or JARVIS_PROMPT
         dcfg = cfg.get("discord", {})
         gid, cid = key_parts(key)
         guild_prompt = server_prompt(dcfg, gid)

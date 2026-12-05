@@ -24,12 +24,13 @@ from pathlib import Path
 # Vosk mishearings of the name. "Jarvis" works too (and its usual
 # mishearings, "jarvas" / "javis").
 WAKE_RE = re.compile(r"\b(hey |ok |okay )?(steve|steven|stevie|jarvis|jarvas|javis)\b", re.IGNORECASE)
+JARVIS_NAMES = ("jarvis", "jarvas", "javis")
 
 import numpy as np
 import discord
 import discord.opus as _opus
 
-from ai import chat_text
+from ai import chat_text, jarvis_key
 from state import BASE, load_config, update_config
 
 # Swallow corrupted Opus packets instead of crashing the receive thread
@@ -581,23 +582,26 @@ class VoiceManager:
         if self.is_hallucination(text):
             print(f"[voice] hallucination from {name} - ignored")
             return
+        m = WAKE_RE.search(text)
+        # called "Jarvis": the friendly persona answers (Steve otherwise)
+        jarvis = bool(m and m.group(2).lower() in JARVIS_NAMES)
         if load_config().get("voice", {}).get("requireWakeWord", True):
-            m = WAKE_RE.search(text)
             if not m:
                 return   # nobody said "steve" / "hey steve" - stay quiet
             # strip the wake phrase so the AI just sees the actual question
             text = (text[:m.start()] + text[m.end():]).strip(" ,.!?") or text
         if self.loop:
-            asyncio.run_coroutine_threadsafe(self._reply(name, text, vc, started), self.loop)
+            asyncio.run_coroutine_threadsafe(self._reply(name, text, vc, started, jarvis), self.loop)
 
-    async def _reply(self, name, text, vc, started):
+    async def _reply(self, name, text, vc, started, jarvis=False):
+        key = jarvis_key(f"voice:{vc.guild.id}") if jarvis else f"voice:{vc.guild.id}"
         if self.sound_request:
             handled = await self.sound_request(vc.guild, text, name)
             if handled is not None:
                 played, msg = handled
                 print(f"[voice] sound request from {name}: {msg}")
                 if played and hasattr(self.brain, "note_sound"):
-                    self.brain.note_sound(f"voice:{vc.guild.id}",
+                    self.brain.note_sound(key,
                                           f'[{name} says in the voice call]: {text}', played)
                 if played is None:
                     self.speak(vc, re.sub(r"[*🔊]", "", msg).strip())   # say why not
@@ -608,14 +612,14 @@ class VoiceManager:
         await self._set_channel_status(vc.channel, "💭 Steve is thinking...")
         t0 = time.monotonic()
         sounds = await self.sound_names(vc.guild) if self.sound_names else None
-        reply = await self.brain.ask(f"voice:{vc.guild.id}", prompt, "discord_voice", name,
+        reply = await self.brain.ask(key, prompt, "discord_voice", name,
                                      sounds=sounds)
         print(f"[timing] AI {time.monotonic()-t0:.1f}s | "
               f"total since silence {time.monotonic()-started:.1f}s")
         if not reply:
             await self._set_channel_status(vc.channel, "🎙️ Steve is listening")
             return
-        print(f"[voice] Steve: {chat_text(reply)}")
+        print(f"[voice] {'Jarvis' if jarvis else 'Steve'}: {chat_text(reply)}")
         await self.broadcaster.send({"type": "steve", "source": "discord",
                                      "user": name, "question": text, "text": chat_text(reply)})
         self.speak(vc, reply)   # also plays the soundboard sound the AI picked, at its spot

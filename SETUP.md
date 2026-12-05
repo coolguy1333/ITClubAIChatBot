@@ -75,6 +75,7 @@ key setup below (do that first).
 | `ai.ollamaUrl` | `http://localhost:11434` on this PC |
 | `ai.claudeApiKey` | only if provider is `claude` — from console.anthropic.com |
 | `ai.systemPrompt` | base personality — already tuned for hardware/software/code/networking help |
+| `ai.jarvisPrompt` | personality used when someone calls him **Jarvis** (voice wake word or a message starting with "jarvis") — friendly by default, with its own memory; blank = the built-in prompt. Steve's own personas are unaffected |
 
 ### Voice / wake word
 | Field | What |

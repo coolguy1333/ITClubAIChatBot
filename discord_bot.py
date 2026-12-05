@@ -31,12 +31,20 @@ import myinstants
 import sound_requests
 
 RECENT_SOUNDS = 8     # how many recently used sound names the AI is told to avoid
-from ai import SoundNames, chat_text, log_sound
+from ai import SoundNames, chat_text, jarvis_key, log_sound
 from state import (channel_ids, load_config, migrate_to_servers, parse_ids,  # noqa: F401
                    servers, update_config)
 from voice import VoiceManager
 
-NAME_RE = re.compile(r"^\s*(?:steve|jarvis)\b", re.IGNORECASE)   # must START with the name, not just mention it
+NAME_RE = re.compile(r"^\s*(steve|jarvis)\b", re.IGNORECASE)   # must START with the name, not just mention it
+
+
+def called_jarvis(text):
+    """True when a message starts with "Jarvis" - the friendly persona answers."""
+    m = NAME_RE.match(text or "")
+    return bool(m and m.group(1).lower() == "jarvis")
+
+
 DISCORD_SAFE_LEN = 1900   # leave headroom under Discord's 2000-char message cap
 CODE_BLOCK_RE = re.compile(r"```(\w*)\n?(.*?)```", re.DOTALL)
 LANG_EXT = {
@@ -345,7 +353,8 @@ def create_bot(state, brain, broadcaster):
             who = message.author.display_name + (" (an officer)" if admin else "")
             prompt = f"[{who} says via Discord DM]: {text}"
             async with message.channel.typing():
-                reply = await brain.ask(f"dm:{message.author.id}", prompt,
+                key = f"dm:{message.author.id}"
+                reply = await brain.ask(jarvis_key(key) if called_jarvis(text) else key, prompt,
                                         "discord_dm", message.author.display_name)
             await send_maybe_file(message.channel.send, reply or "(my AI brain is unreachable right now)")
             return  # DMs are private - never mirrored to the widget
@@ -380,9 +389,11 @@ def create_bot(state, brain, broadcaster):
 
             # "Steve, play a vine boom" while he's in voice: just play it
             handled = await handle_sound_request(message.guild, clean, message.author.display_name)
+            jarvis = called_jarvis(text)
             if handled is not None:
                 if handled[0]:
-                    brain.note_sound(f"guild:{message.guild.id}:{cid}", prompt, handled[0])
+                    key = f"guild:{message.guild.id}:{cid}"
+                    brain.note_sound(jarvis_key(key) if jarvis else key, prompt, handled[0])
                 await message.reply(handled[1], mention_author=False)
                 return
 
@@ -394,7 +405,8 @@ def create_bot(state, brain, broadcaster):
 
             sounds = await auto_sound_names(message.guild, dcfg)
             async with message.channel.typing():
-                reply = await brain.ask(f"guild:{message.guild.id}:{key_cid}", prompt,
+                key = f"guild:{message.guild.id}:{key_cid}"
+                reply = await brain.ask(jarvis_key(key) if jarvis else key, prompt,
                                         "discord_chat", message.author.display_name, sounds=sounds)
             if reply:
                 if thread:
