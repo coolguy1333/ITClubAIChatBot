@@ -185,15 +185,17 @@ Open `http://127.0.0.1:8789/widget` in a browser (or add it as an OBS
 Browser Source if you stream meetings). Binds to 127.0.0.1 only by default
 (`bash setup.sh --lan` sets a new install to `0.0.0.0`), so nothing is
 exposed to the network unless you change `widget.bindHost`. The widget
-itself needs no token.
+needs no admin token; when `bindHost` isn't loopback, its WebSocket needs the
+widget key instead (`widget.widgetKey`, generated on start) — copy the full
+URL with `?key=` from the admin UI's "OBS widget" panel.
 
 ### Admin UI
 
 Open `http://127.0.0.1:8789/admin` (or `http://<box's-LAN-IP>:8789/admin` if
 `widget.bindHost` is `0.0.0.0`) and sign in with the **admin token**. Steve
-generates a random one on first start, prints it to the log
-(`journalctl -u steve | grep "admin token"`) and saves it as
-`widget.adminToken` in `config.json`; to change it, edit that value and
+generates a random one on first start, saves it as
+`widget.adminToken` in `config.json` (the log only shows its first few
+characters); to change it, edit that value and
 restart. Then you get a web page to edit config.json without
 touching the file directly: AI provider/model, system prompts for every
 mode (add/remove modes right there, or with `/addprompt` in Discord),
@@ -245,7 +247,7 @@ python -m unittest discover -s tests
 | `/join` / `/leave` | everyone | Steve joins/leaves your voice channel |
 | `/soundboard [sound]` | everyone (in Steve's voice channel) | Steve plays a soundboard sound; blank lists them. Needs the **Speak** + **Use Soundboard** permissions (and **Use External Sounds** for other servers' sounds) |
 | `/myinstants <sound>` | everyone (in Steve's voice channel) | Steve plays a sound from myinstants.com (type to search) through his own voice |
-| `/hallucination [phrase]` | everyone | Teach Steve to ignore a noise phrase |
+| `/hallucination [phrase]` | everyone (phrase: officers) | Ignore your last transcription as noise; officers can give any phrase |
 | `/say <text>` | officer | Steve posts it on the live display |
 | `/mode <name>` | officer | Switch to any defined system-prompt mode |
 | `/addprompt <name> <prompt>` | officer | Create or update a mode's system prompt |

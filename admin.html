@@ -223,6 +223,12 @@
     </div>
   </div>
 
+  <div class="panel">
+    <h2>OBS widget</h2>
+    <label>Browser Source URL <span class="hint">(when Steve listens on the LAN the overlay needs the <code>key</code> in this URL — keep it private)</span></label>
+    <input type="text" id="widgetUrl" readonly onclick="this.select()" style="width:100%;box-sizing:border-box;">
+  </div>
+
   <div class="group-label">Activity</div>
   <div class="panel">
     <h2>Recent conversations</h2>
@@ -532,6 +538,10 @@ async function loadConfig() {
   set('ai_jarvisPrompt', ai.jarvisPrompt || '');
 
   renderProfiles(prof);
+
+  const widgetUrl = new URL('/widget', location.href);
+  if ((CFG.widget || {}).widgetKey) widgetUrl.searchParams.set('key', CFG.widget.widgetKey);
+  set('widgetUrl', widgetUrl.href);
 
   set('discord_adminUserId', d.adminUserId || '');
   set('discord_adminName', d.adminName || '');

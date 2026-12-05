@@ -31,7 +31,7 @@ import myinstants
 import sound_requests
 
 RECENT_SOUNDS = 8     # how many recently used sound names the AI is told to avoid
-from ai import SoundNames, chat_text, jarvis_key, log_sound
+from ai import SoundNames, chat_text, jarvis_key, log_sound, neutralise, speaker
 from state import (channel_ids, load_config, migrate_to_servers, parse_ids,  # noqa: F401
                    servers, update_config)
 from voice import VoiceManager
@@ -158,7 +158,7 @@ def create_bot(state, brain, broadcaster):
     def is_admin(user_id):
         # adminUserId can be one ID or a comma/space-separated list of IDs -
         # every officer in the list gets officer-only commands (/say,
-        # /mode, /addprompt, /reset) and the "(an officer)" attribution.
+        # /mode, /addprompt, /reset) and the verified-officer marker (ai.OFFICER_MARK).
         raw = str(load_config().get("discord", {}).get("adminUserId", "") or "")
         ids = {tok.strip() for tok in re.split(r"[,\s]+", raw) if tok.strip()}
         return str(user_id) in ids
@@ -350,8 +350,8 @@ def create_bot(state, brain, broadcaster):
             admin = is_admin(message.author.id)
             if not admin and not dcfg.get("replyToAllDMs", True):
                 return
-            who = message.author.display_name + (" (an officer)" if admin else "")
-            prompt = f"[{who} says via Discord DM]: {text}"
+            who = speaker(message.author.display_name, admin)
+            prompt = f"[{who} says via Discord DM]: {neutralise(text)}"
             async with message.channel.typing():
                 key = f"dm:{message.author.id}"
                 reply = await brain.ask(jarvis_key(key) if called_jarvis(text) else key, prompt,
@@ -384,8 +384,8 @@ def create_bot(state, brain, broadcaster):
                 return
             last_reply[cid] = time.monotonic()
             clean = re.sub(rf"<@!?{bot.user.id}>", "Steve", text).strip()
-            who = message.author.display_name + (" (an officer)" if is_admin(message.author.id) else "")
-            prompt = f"[{who} says in Discord chat]: {clean}"
+            who = speaker(message.author.display_name, is_admin(message.author.id))
+            prompt = f"[{who} says in Discord chat]: {neutralise(clean)}"
 
             # "Steve, play a vine boom" while he's in voice: just play it
             handled = await handle_sound_request(message.guild, clean, message.author.display_name)
@@ -931,16 +931,27 @@ def create_bot(state, brain, broadcaster):
                 for i in results[:25] if len(i.path) <= 100]
 
     @bot.tree.command(name="hallucination",
-                      description="Mark the last thing Steve heard from you (or a phrase) as noise to ignore")
-    @app_commands.describe(phrase="Phrase to block — leave blank to use your last transcription")
+                      description="Mark the last thing Steve heard from you as noise to ignore")
+    @app_commands.describe(phrase="(officer) Phrase to block — leave blank to use your last transcription")
     async def hallucination_cmd(interaction: discord.Interaction, phrase: str = ""):
         name = interaction.user.display_name
+        # the ignore list is shared by everyone: only officers may block any
+        # phrase; everyone else can only block what Steve last heard from them
+        if phrase.strip() and not is_admin(interaction.user.id):
+            await interaction.response.send_message(
+                "Only officers can block a custom phrase — leave it blank to block "
+                "the last thing I heard from you.", ephemeral=True)
+            return
         target = phrase.strip() or voice_mgr.last_transcription.get(name, "")
         if not target:
             await interaction.response.send_message(
-                "No recent transcription — speak first or give a phrase.", ephemeral=True)
+                "No recent transcription — speak first"
+                + (" or give a phrase." if is_admin(interaction.user.id) else "."), ephemeral=True)
             return
-        voice_mgr.add_hallucination(target)
+        problem = voice_mgr.add_hallucination(target)
+        if problem:
+            await interaction.response.send_message(problem, ephemeral=True)
+            return
         await interaction.response.send_message(
             f'Got it — I\'ll ignore "{target}" from now on.', ephemeral=True)
 

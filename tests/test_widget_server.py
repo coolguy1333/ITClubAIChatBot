@@ -58,14 +58,16 @@ class _FakeBroadcaster:
 
 @unittest.skipUnless(HAVE_DEPS, "widget_server deps missing")
 class AdminTokenGeneration(unittest.TestCase):
-    def test_generates_saves_and_prints_token_once(self):
+    def test_generates_saves_and_logs_only_a_prefix(self):
         with TempConfig() as tc:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 tok = widget_server.ensure_admin_token()
             self.assertGreaterEqual(len(tok), 32)
             self.assertEqual(tc.read()["widget"]["adminToken"], tok)
-            self.assertIn(tok, out.getvalue())
+            self.assertNotIn(tok, out.getvalue())      # the journal never gets the full token
+            self.assertIn(tok[:6], out.getvalue())
+            self.assertIn("config.json", out.getvalue())
             self.assertEqual(tc.mode(), 0o600)
             # second start keeps the same token and doesn't print it again
             out2 = io.StringIO()
@@ -268,14 +270,42 @@ class HttpApi(_HttpBase):
         cookie = headers["Set-Cookie"]
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)
+        self.assertNotIn("Secure", cookie)          # plain http
         pair = cookie.split(";", 1)[0]
+        self.assertNotIn(TOKEN, pair)               # a session id, not the admin token
         self.assertEqual(self.req("/admin/config", headers={"Cookie": pair})[0], 200)
         self.assertEqual(self.req("/admin/config", headers={"Cookie": "steve_admin=bad"})[0], 401)
+        self.assertEqual(self.req("/admin/config",
+                                  headers={"Cookie": f"steve_admin={TOKEN}"})[0], 401)
+
+    def test_cookie_secure_behind_https_proxy(self):
+        _, headers, _ = self.req("/admin/login", {"token": TOKEN},
+                                 headers={"X-Forwarded-Proto": "https"})
+        self.assertIn("Secure", headers["Set-Cookie"])
+
+    def test_session_ends_when_admin_token_changes(self):
+        _, headers, _ = self.req("/admin/login", {"token": TOKEN})
+        pair = headers["Set-Cookie"].split(";", 1)[0]
+        cfg = self.tc.read()
+        cfg["widget"]["adminToken"] = "rotated-token"
+        self.tc.path.write_text(json.dumps(cfg), encoding="utf-8")
+        self.assertEqual(self.req("/admin/config", headers={"Cookie": pair})[0], 401)
 
     def test_logout_clears_cookie(self):
-        status, headers, _ = self.req("/admin/logout", {})
+        _, headers, _ = self.req("/admin/login", {"token": TOKEN})
+        pair = headers["Set-Cookie"].split(";", 1)[0]
+        status, headers, _ = self.req("/admin/logout", {}, headers={"Cookie": pair})
         self.assertEqual(status, 200)
         self.assertIn("Max-Age=0", headers["Set-Cookie"])
+        self.assertEqual(self.req("/admin/config", headers={"Cookie": pair})[0], 401)
+
+    def test_widget_config_hides_keys(self):
+        cfg = self.tc.read()
+        cfg["widget"]["widgetKey"] = "secret-widget-key"
+        self.tc.path.write_text(json.dumps(cfg), encoding="utf-8")
+        _, _, body = self.req("/widget-config")
+        self.assertNotIn(b"secret-widget-key", body)
+        self.assertNotIn(TOKEN.encode(), body)
 
     # --- Host allowlist ---
     def test_foreign_host_refused_even_with_token(self):
@@ -306,6 +336,31 @@ class HttpApi(_HttpBase):
 
     def test_log_ignores_bad_n(self):
         self.assertEqual(self.req("/admin/log?n=abc", headers=self.auth())[0], 200)
+
+    def test_log_tail_and_search(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(widget_server, "BASE", Path(d)):
+            (Path(d) / "chat_history.jsonl").write_text(
+                "".join(json.dumps({"user": f"u{i}", "msg": f"hello {i}"}) + "\n" for i in range(3000)),
+                encoding="utf-8")
+            _, _, body = self.req("/admin/log?n=5", headers=self.auth())
+            self.assertEqual([e["user"] for e in json.loads(body)], [f"u{i}" for i in range(2995, 3000)])
+            _, _, body = self.req("/admin/log?n=2&q=hello%2012", headers=self.auth())
+            self.assertEqual([e["msg"] for e in json.loads(body)], ["hello 1298", "hello 1299"])
+
+
+class TailLines(unittest.TestCase):
+    def test_tail_lines(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "log"
+            p.write_text("".join(f"line {i}\n" for i in range(1000)), encoding="utf-8")
+            self.assertEqual(widget_server.tail_lines(p, 3, block=16), ["line 997", "line 998", "line 999"])
+            self.assertEqual(len(widget_server.tail_lines(p, 5000, block=64)), 1000)
+            p.write_text("", encoding="utf-8")
+            self.assertEqual(widget_server.tail_lines(p, 3), [])
 
 
 @unittest.skipUnless(HAVE_DEPS, "widget_server deps missing")
@@ -363,6 +418,53 @@ class WebSocketOrigin(unittest.IsolatedAsyncioTestCase):
         code = getattr(getattr(cm.exception, "rcvd", None), "code", None) or getattr(cm.exception, "code", None)
         self.assertEqual(code, 1008)
         self.assertEqual(self.bc.clients, set())
+
+
+@unittest.skipUnless(HAVE_DEPS, "widget_server deps missing")
+class WebSocketWidgetKey(unittest.IsolatedAsyncioTestCase):
+    """Listening on the LAN: the overlay WebSocket needs ?key=<widget.widgetKey>."""
+
+    async def asyncSetUp(self):
+        self.tc = TempConfig(lambda c: c["widget"].update(adminToken=TOKEN, bindHost="0.0.0.0")).start()
+        self.port = _free_port()
+        self.bc = widget_server.Broadcaster()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.task = asyncio.create_task(self.bc.serve(self.port))
+            await asyncio.sleep(0.3)
+        self.key = self.tc.read()["widget"].get("widgetKey", "")
+
+    async def asyncTearDown(self):
+        self.task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self.task
+        self.tc.stop()
+
+    async def test_key_generated_and_required(self):
+        import websockets
+        self.assertGreaterEqual(len(self.key), 20)
+        for query in ("", "?key=wrong"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                ws = await websockets.connect(f"ws://127.0.0.1:{self.port}/{query}")
+                with self.assertRaises(websockets.exceptions.ConnectionClosed):
+                    await asyncio.wait_for(ws.recv(), 5)
+        self.assertEqual(self.bc.clients, set())
+        ws = await websockets.connect(f"ws://127.0.0.1:{self.port}/?key={self.key}")
+        try:
+            for _ in range(50):
+                if self.bc.clients:
+                    break
+                await asyncio.sleep(0.02)
+            self.assertEqual(len(self.bc.clients), 1)
+        finally:
+            await ws.close()
+
+    def test_loopback_needs_no_key(self):
+        self.assertTrue(widget_server.widget_key_ok("", {"widget": {"bindHost": "127.0.0.1"}}))
+        self.assertTrue(widget_server.widget_key_ok("", {"widget": {"bindHost": "::1"}}))
+        self.assertTrue(widget_server.widget_key_ok("", {"widget": {"bindHost": "localhost"}}))
+        self.assertFalse(widget_server.widget_key_ok("", {"widget": {"bindHost": "0.0.0.0",
+                                                                     "widgetKey": "k"}}))
+        self.assertFalse(widget_server.widget_key_ok("k", {"widget": {"bindHost": "0.0.0.0"}}))
 
 
 if __name__ == "__main__":
