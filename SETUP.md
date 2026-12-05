@@ -148,9 +148,9 @@ Startup is healthy when the log shows:
 ## 6. Admin UI
 
 Open `http://127.0.0.1:8789/admin` in a browser and sign in with the admin
-token — Steve prints it to the log on first start (`[admin] generated a new
-admin token: …`, or `journalctl -u steve | grep "admin token"`) and saves it
-as `widget.adminToken` in `config.json`. Edit AI settings, prompts,
+token — Steve generates it on first start and saves it as
+`widget.adminToken` in `config.json` (the log only shows its first few
+characters: `[admin] generated a new admin token (abc123...)`). Edit AI settings, prompts,
 channels, wake-word behavior, and voice tuning; set/rotate the bot token or
 Claude key (write-only, never echoed back); and see the last 50
 conversations. Most changes are live immediately — a new bot token needs a
@@ -219,8 +219,9 @@ LAN on a VM — fine at home, don't port-forward it to the internet.
 | Ports 8788/8789 busy | another Steve instance is running — close it (or the GUI is attached to it, which is fine) |
 | TTS silent/errors once in a while in voice | pyttsx3's espeak driver occasionally fails a render; Steve retries once automatically with a fresh engine before giving up on that reply |
 | Admin UI unreachable from another device | `widget.bindHost` needs to be `0.0.0.0` (`setup.sh --lan` sets this on a new install); also check any firewall between your device and the box |
+| OBS widget on another device stays disconnected | with `bindHost` not loopback the overlay needs `?key=<widget.widgetKey>` — copy the URL from the admin UI's "OBS widget" panel |
 | `host not allowed` (HTTP 403) | you opened Steve through a name it doesn't know — add that name to `widget.allowedHosts` in `config.json` |
-| Admin UI keeps asking for a token | use `widget.adminToken` from `config.json` (also printed to the log on first start) |
+| Admin UI keeps asking for a token | use `widget.adminToken` from `config.json` |
 
 Other behavior worth knowing: Steve auto-leaves a voice channel once every
 human has left it (no point listening to silence); wake-word matching in

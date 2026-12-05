@@ -30,7 +30,7 @@ import numpy as np
 import discord
 import discord.opus as _opus
 
-from ai import chat_text, jarvis_key
+from ai import chat_text, jarvis_key, neutralise
 from state import BASE, load_config, update_config
 
 # Swallow corrupted Opus packets instead of crashing the receive thread
@@ -93,6 +93,10 @@ except Exception as _e:
     print(f"[voice] DAVE receive patch failed: {_e}")
 
 # Phrases STT engines produce on silence/noise - never worth replying to
+# /hallucination limits: the custom list is shared by everyone, so keep it bounded
+MAX_CUSTOM_HALLUCINATIONS = 200
+MIN_HALLUCINATION_LEN = 4
+
 _BASE_HALLUCINATIONS = {
     "subtitles by the amara.org community", "subtitles by amara.org",
     "transcribed by the amara.org community", "captions by the amara.org community",
@@ -549,16 +553,35 @@ class VoiceManager:
         return text.lower().rstrip(".,!? ") in self.hallucinations
 
     def add_hallucination(self, phrase):
+        """Add `phrase` to the shared ignore list (saved in config.json).
+        Returns None when it was added, or the reason it wasn't: the list is
+        global, so a too-short phrase or one that's just the wake word would
+        make Steve ignore everyone."""
         phrase = phrase.lower().strip(".,!? ")
-        self.hallucinations.add(phrase)
+        if len(phrase) < MIN_HALLUCINATION_LEN:
+            return "That's too short to block — it would hide real speech."
+        if not WAKE_RE.sub("", phrase).strip(" ,.!?"):
+            return "That's just my name — blocking it would make me ignore everyone."
+        if phrase in self.hallucinations:
+            return None
+        full = []
         def add(cfg):
             existing = cfg.setdefault("discord", {}).setdefault("customHallucinations", [])
-            if phrase not in existing:
-                existing.append(phrase)
+            if phrase in existing:
+                return
+            if len(existing) >= MAX_CUSTOM_HALLUCINATIONS:
+                full.append(True)
+                return
+            existing.append(phrase)
         try:
             update_config(add)
         except Exception as e:
             print(f"[voice] failed to save hallucination: {e}")
+        if full:
+            return (f"The ignore list is full ({MAX_CUSTOM_HALLUCINATIONS} phrases) — "
+                    "ask an officer to clear some out in config.json.")
+        self.hallucinations.add(phrase)
+        return None
 
     def save_debug(self, audio_int16):
         """Overwrite debug_last.wav with the most recent utterance so it can
@@ -601,14 +624,14 @@ class VoiceManager:
                 played, msg = handled
                 print(f"[voice] sound request from {name}: {msg}")
                 if played and hasattr(self.brain, "note_sound"):
-                    self.brain.note_sound(key,
-                                          f'[{name} says in the voice call]: {text}', played)
+                    said = f'[{neutralise(name)} says in the voice call]: {neutralise(text)}'
+                    self.brain.note_sound(key, said, played)
                 if played is None:
                     self.speak(vc, re.sub(r"[*🔊]", "", msg).strip())   # say why not
                 await self.broadcaster.send({"type": "steve", "source": "discord",
                                              "user": name, "question": text, "text": msg})
                 return
-        prompt = f'[{name} says in the voice call]: {text}'
+        prompt = f'[{neutralise(name)} says in the voice call]: {neutralise(text)}'
         await self._set_channel_status(vc.channel, "💭 Steve is thinking...")
         t0 = time.monotonic()
         sounds = await self.sound_names(vc.guild) if self.sound_names else None

@@ -20,7 +20,9 @@ Security:
 """
 
 import asyncio
+import collections
 import copy
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -37,6 +39,7 @@ from urllib.parse import parse_qs, urlparse
 
 import websockets
 
+from ai import speaker
 from hwstats import get_hw_stats
 from state import (BASE, CHANNEL_FIELDS, CONFIG_LOCK, LIST_FIELDS, load_config, parse_ids,
                    save_config, servers, update_config)
@@ -55,6 +58,24 @@ _PUBLIC_GET = {"/", "/widget", "/widget.html", "/widget-config", "/status", "/ad
 _PUBLIC_POST = {"/admin/login", "/admin/logout"}
 # everything that changes or reveals bot state needs the admin token
 _PROTECTED_POST = {"/control", "/say", "/chat"}
+
+
+def tail_lines(path, n, block=64 * 1024):
+    """The last n lines of a file, reading it backwards in blocks instead of
+    loading all of it."""
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        pos = f.tell()
+        data = b""
+        while pos > 0 and data.count(b"\n") <= n:
+            step = min(block, pos)
+            pos -= step
+            f.seek(pos)
+            data = f.read(step) + data
+    lines = data.splitlines()
+    if pos > 0:
+        lines = lines[1:]          # the first one is probably cut off
+    return [ln.decode("utf-8", "replace") for ln in lines[-n:]]
 
 
 def _restart_service(delay=1.0):
@@ -164,14 +185,101 @@ def ensure_admin_token():
             saved = False
             _runtime_token["value"] = token
             print(f"[admin] couldn't save the admin token to config.json ({e})")
-    print(f"[admin] generated a new admin token: {token}")
     if saved:
-        print("[admin] enter it on the /admin login screen (or pass it to gui.py). "
-              "It's saved as widget.adminToken in config.json.")
+        # only a prefix: the journal is readable by more people than config.json
+        print(f"[admin] generated a new admin token ({token[:6]}...) - the full token is "
+              "widget.adminToken in config.json; enter it on the /admin login screen (or pass it to gui.py)")
     else:
+        # nowhere else to read it from, so this one time it has to be printed in full
+        print(f"[admin] generated a temporary admin token: {token}")
         print("[admin] it only lasts until Steve restarts - set widget.adminToken in "
               "config.json to keep one")
     return token
+
+
+def _is_loopback(host):
+    host = normalize_host(str(host or ""))
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def widget_key_required(cfg=None):
+    """The overlay WebSocket needs ?key=<widget.widgetKey> once Steve listens
+    on more than loopback - otherwise anyone on the LAN could read the chat."""
+    cfg = cfg if cfg is not None else load_config()
+    return not _is_loopback(cfg.get("widget", {}).get("bindHost", "127.0.0.1"))
+
+
+def ensure_widget_key():
+    """Generate and save widget.widgetKey if it's needed and missing. The
+    admin UI shows the widget URL with the key in it."""
+    with CONFIG_LOCK:
+        cfg = load_config()
+        if not widget_key_required(cfg) or str(cfg.get("widget", {}).get("widgetKey", "") or "").strip():
+            return
+        cfg.setdefault("widget", {})["widgetKey"] = secrets.token_urlsafe(18)
+        try:
+            save_config(cfg)
+        except OSError as e:
+            print(f"[widget] couldn't save a widget key to config.json ({e}) - "
+                  "the overlay WebSocket will refuse LAN clients until widget.widgetKey is set")
+            return
+    print("[widget] generated widget.widgetKey - copy the OBS widget URL (with ?key=) from the admin UI")
+
+
+def widget_key_ok(supplied, cfg=None):
+    cfg = cfg if cfg is not None else load_config()
+    if not widget_key_required(cfg):
+        return True
+    expected = str(cfg.get("widget", {}).get("widgetKey", "") or "").strip()
+    supplied = (supplied or "").strip()
+    return bool(expected and supplied) and hmac.compare_digest(expected.encode(), supplied.encode())
+
+
+# ---------------- login sessions ----------------
+
+# the login cookie holds a random session id, never the admin token itself;
+# sessions live in memory (a restart signs everyone out) and end when the
+# admin token changes
+_sessions = {}            # session id -> (expires at, sha256 of the admin token it was made with)
+_sessions_lock = threading.Lock()
+
+
+def _token_fingerprint(cfg):
+    expected = str(cfg.get("widget", {}).get("adminToken", "") or "").strip() \
+        or _runtime_token["value"]
+    return hashlib.sha256(expected.encode()).hexdigest() if expected else ""
+
+
+def new_session(cfg):
+    sid = secrets.token_urlsafe(32)
+    now = time.time()
+    with _sessions_lock:
+        for k in [k for k, (exp, _) in _sessions.items() if exp < now]:
+            del _sessions[k]
+        _sessions[sid] = (now + COOKIE_MAX_AGE, _token_fingerprint(cfg))
+    return sid
+
+
+def end_session(sid):
+    with _sessions_lock:
+        _sessions.pop(sid or "", None)
+
+
+def session_ok(sid, cfg):
+    if not sid:
+        return False
+    with _sessions_lock:
+        entry = _sessions.get(sid)
+    if not entry:
+        return False
+    exp, fp = entry
+    current = _token_fingerprint(cfg)
+    return exp > time.time() and bool(current) and hmac.compare_digest(fp, current)
 
 
 def check_token(supplied, cfg=None):
@@ -187,14 +295,27 @@ def check_token(supplied, cfg=None):
 
 
 def token_from_headers(headers):
-    """The token a request carries: X-Admin-Token, Authorization: Bearer, or
-    the login cookie, in that order."""
+    """The admin token a request carries: X-Admin-Token or Authorization:
+    Bearer, in that order."""
     tok = headers.get(TOKEN_HEADER)
     if tok:
         return tok
     auth = headers.get("Authorization") or ""
     if auth.lower().startswith("bearer "):
         return auth[7:]
+    return ""
+
+
+def authenticated(headers, cfg):
+    """An admin token header, or a login cookie holding a live session."""
+    tok = token_from_headers(headers)
+    if tok:
+        return check_token(tok, cfg)
+    return session_ok(session_from_headers(headers), cfg)
+
+
+def session_from_headers(headers):
+    """The session id in the login cookie, or ''."""
     raw = headers.get("Cookie")
     if raw:
         try:
@@ -335,6 +456,14 @@ def _ws_headers(ws):
     return getattr(ws, "request_headers", {}) or {}
 
 
+def _ws_path(ws):
+    """Request path (with query) across websockets versions."""
+    req = getattr(ws, "request", None)
+    if req is not None and getattr(req, "path", None) is not None:
+        return req.path
+    return getattr(ws, "path", "") or ""
+
+
 class Broadcaster:
     def __init__(self):
         self.clients = set()
@@ -346,6 +475,11 @@ class Broadcaster:
         if not host_allowed(headers.get("Host", ""), cfg) or not origin_allowed(origin, cfg):
             print(f"[widget] refused WebSocket from origin={origin!r} host={headers.get('Host')!r}")
             await ws.close(code=1008, reason="origin not allowed")
+            return
+        key = parse_qs(urlparse(_ws_path(ws)).query).get("key", [""])[0]
+        if not widget_key_ok(key, cfg):
+            print(f"[widget] refused WebSocket without the widget key (host={headers.get('Host')!r})")
+            await ws.close(code=1008, reason="widget key required")
             return
         self.clients.add(ws)
         try:
@@ -370,6 +504,7 @@ class Broadcaster:
             self.clients.discard(ws)
 
     async def serve(self, port):
+        ensure_widget_key()
         host = load_config().get("widget", {}).get("bindHost", "127.0.0.1")
         async with websockets.serve(self.handler, host, port):
             print(f"[widget] WebSocket on ws://{host}:{port}")
@@ -409,13 +544,19 @@ class _WidgetHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _secure(self):
+        """'; Secure' when the browser reached us over HTTPS - through a proxy
+        such as tailscale serve, which sets X-Forwarded-Proto."""
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip().lower()
+        return "; Secure" if proto == "https" else ""
+
     def _gate(self, cfg, protected):
         """Host allowlist for every request, then the admin token for
         protected paths. Returns True if the request may go on."""
         if not host_allowed(self.headers.get("Host", ""), cfg):
             self._reject(403, "host not allowed - add it to widget.allowedHosts in config.json")
             return False
-        if protected and not check_token(token_from_headers(self.headers), cfg):
+        if protected and not authenticated(self.headers, cfg):
             self._reject(401, "admin token required")
             return False
         return True
@@ -442,6 +583,7 @@ class _WidgetHandler(BaseHTTPRequestHandler):
         elif route == "/widget-config":
             widget = dict(cfg.get("widget", {}))
             widget.pop("adminToken", None)
+            widget.pop("widgetKey", None)
             widget.pop("allowedHosts", None)
             self._ok(json.dumps({"widget": widget}).encode(), "application/json")
         elif route == "/admin/config":
@@ -472,24 +614,29 @@ class _WidgetHandler(BaseHTTPRequestHandler):
             path = BASE / "chat_history.jsonl"
             entries = []
             if path.exists():
-                with open(path, "r", encoding="utf-8") as f:
-                    lines = f.readlines()
                 if q:
                     # search the whole file (not just the last n lines), then
                     # take the most recent n matches - otherwise searching for
-                    # something older than the last page would find nothing
-                    for line in lines:
-                        try:
-                            e = json.loads(line)
-                        except Exception:
-                            continue
-                        haystack = " ".join(str(e.get(f, "")) for f in
-                                             ("key", "source", "user", "msg", "reply")).lower()
-                        if q in haystack:
-                            entries.append(e)
-                    entries = entries[-n:]
+                    # something older than the last page would find nothing.
+                    # Streams it line by line; ai.py rotates it at 20 MB.
+                    matches = collections.deque(maxlen=n)
+                    # cheap pre-filter on the raw line, unless q has characters JSON escapes
+                    raw_ok = q.isprintable() and '"' not in q and "\\" not in q
+                    with open(path, "r", encoding="utf-8", errors="replace") as f:
+                        for line in f:
+                            if raw_ok and q not in line.lower():
+                                continue
+                            try:
+                                e = json.loads(line)
+                            except Exception:
+                                continue
+                            haystack = " ".join(str(e.get(k, "")) for k in
+                                                 ("key", "source", "user", "msg", "reply")).lower()
+                            if q in haystack:
+                                matches.append(e)
+                    entries = list(matches)
                 else:
-                    for line in lines[-n:]:
+                    for line in tail_lines(path, n):
                         try:
                             entries.append(json.loads(line))
                         except Exception:
@@ -544,11 +691,12 @@ class _WidgetHandler(BaseHTTPRequestHandler):
                 self._reject(401, "wrong admin token")
                 return
             self._ok(b'{"ok": true}', "application/json",
-                     cookie=f"{COOKIE_NAME}={token.strip()}; Path=/; Max-Age={COOKIE_MAX_AGE}; "
-                            "HttpOnly; SameSite=Strict")
+                     cookie=f"{COOKIE_NAME}={new_session(cfg)}; Path=/; Max-Age={COOKIE_MAX_AGE}; "
+                            f"HttpOnly; SameSite=Strict{self._secure()}")
         elif route == "/admin/logout":
+            end_session(session_from_headers(self.headers))
             self._ok(b'{"ok": true}', "application/json",
-                     cookie=f"{COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+                     cookie=f"{COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{self._secure()}")
         elif route == "/control":
             mode = data.get("mode", "")
             # modes are user-defined now (via /addprompt), not just casual/meeting -
@@ -577,7 +725,7 @@ class _WidgetHandler(BaseHTTPRequestHandler):
                 return
             admin_name = cfg.get("discord", {}).get("adminName", "an officer")
             fut = asyncio.run_coroutine_threadsafe(
-                ctx.brain.ask("gui", f"[{admin_name} says via the control panel]: {text}",
+                ctx.brain.ask("gui", f"[{speaker(admin_name, True)} says via the control panel]: {text}",
                               "gui_chat", admin_name),
                 ctx.loop)
             try:
@@ -672,6 +820,7 @@ class _WidgetHandler(BaseHTTPRequestHandler):
 def start_http_server(port, ctx=None):
     _WidgetHandler.ctx = ctx
     ensure_admin_token()
+    ensure_widget_key()
     host = load_config().get("widget", {}).get("bindHost", "127.0.0.1")
     server = ThreadingHTTPServer((host, port), _WidgetHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

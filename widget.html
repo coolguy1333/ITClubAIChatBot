@@ -83,7 +83,10 @@ async function loadConfig() {
 
 function connect() {
   // use whatever host the widget was loaded from (localhost or a VM's IP)
-  const ws = new WebSocket('ws://' + (location.hostname || '127.0.0.1') + ':' + WS_PORT);
+  // on the LAN the WebSocket needs the widget key from this page's URL (?key=..., see the admin UI)
+  const key = new URLSearchParams(location.search).get('key');
+  const ws = new WebSocket('ws://' + (location.hostname || '127.0.0.1') + ':' + WS_PORT +
+                           (key ? '/?key=' + encodeURIComponent(key) : ''));
   ws.onopen = () => { dot.className = 'connected'; };
   ws.onclose = () => { dot.className = ''; setTimeout(connect, 3000); };
   ws.onmessage = (ev) => {

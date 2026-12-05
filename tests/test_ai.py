@@ -324,8 +324,6 @@ class WebTools(unittest.TestCase):
             self.assertFalse(web.tools_enabled())
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 try:
@@ -569,3 +567,24 @@ class StripOffers(unittest.TestCase):
                      "Do you want the 8GB or 16GB model? The 16GB one is worth it.",
                      "def f():\n    return 1"):
             self.assertEqual(ai.strip_offers(text), text.strip(), text)
+
+
+class HistoryRotation(unittest.TestCase):
+    def test_log_rotates_past_the_size_cap(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "chat_history.jsonl"
+            with mock.patch.object(ai, "HISTORY_PATH", path), mock.patch.object(ai, "HISTORY_MAX_BYTES", 500):
+                for i in range(20):
+                    ai.log_chat("k", "src", "u", f"message {i}", "reply")
+                self.assertLess(path.stat().st_size, 500 + 200)
+                old = path.with_name("chat_history.jsonl.1")
+                self.assertTrue(old.exists())
+                last = json.loads(path.read_text().splitlines()[-1])
+                self.assertEqual(last["msg"], "message 19")
+
+
+if __name__ == "__main__":
+    unittest.main()
