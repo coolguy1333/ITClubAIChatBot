@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.2](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.10.1...v1.10.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* play sound-only voice replies instead of dropping them ([21ac43e](https://github.com/coolguy1333/ITClubAIChatBot/commit/21ac43e52dceabe3bdf3e4c5bbcc9fecff333c7c))
+* play sound-only voice replies instead of dropping them ([c211fd4](https://github.com/coolguy1333/ITClubAIChatBot/commit/c211fd404d5e549ca4f2cb1c6223b70c72fffd81))
+
 ## [1.10.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.10.0...v1.10.1) (2026-12-02)
 
 
