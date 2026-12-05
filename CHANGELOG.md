@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.1](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.12.0...v1.12.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* harden /hallucination, officer marker, admin login and widget feed ([0c43c6f](https://github.com/coolguy1333/ITClubAIChatBot/commit/0c43c6f83379543c77453d7c7b1099eb1ff3f8da))
+* security review fixes for hallucinations, officer marker, admin login and widget ([df6c2a8](https://github.com/coolguy1333/ITClubAIChatBot/commit/df6c2a88853bd8c4f78bf60582fcb8752e25c538))
+
 ## [1.12.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.11.0...v1.12.0) (2026-12-05)
 
 
