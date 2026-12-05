@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.0](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.10.2...v1.11.0) (2026-12-05)
+
+
+### Features
+
+* answer to "Jarvis" as well as "Steve" ([d50f15b](https://github.com/coolguy1333/ITClubAIChatBot/commit/d50f15b52f9c49929f7273fbf518746980074ee4))
+* answer to "Jarvis" as well as "Steve" ([29f0771](https://github.com/coolguy1333/ITClubAIChatBot/commit/29f0771d4789acaef8eb79dd4b872c1fc759655d))
+
 ## [1.10.2](https://github.com/coolguy1333/ITClubAIChatBot/compare/v1.10.1...v1.10.2) (2026-12-05)
 
 
