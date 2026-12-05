@@ -211,3 +211,17 @@ class EmptyChannel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_DEPS, "discord.py / voice deps missing")
+class WakeWords(unittest.TestCase):
+    def test_steve_and_jarvis_wake_him(self):
+        import discord_bot
+        import voice
+        for text in ("hey steve what time is it", "Jarvis, play vine boom", "ok jarvis tell a joke",
+                     "Javis what's up"):
+            self.assertTrue(voice.WAKE_RE.search(text), text)
+        self.assertFalse(voice.WAKE_RE.search("we were just talking about lunch"))
+        self.assertTrue(discord_bot.NAME_RE.match("Jarvis, what's 2+2"))
+        self.assertTrue(discord_bot.NAME_RE.match("steve hi"))
+        self.assertFalse(discord_bot.NAME_RE.match("I asked jarvis earlier"))

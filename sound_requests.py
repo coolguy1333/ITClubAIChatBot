@@ -20,7 +20,7 @@ import re
 
 # "play" as the request itself, with at most a few words before it
 _PLAY_RE = re.compile(
-    r"(?:^|[,.!?;:]\s*|\b(?:you|u|please|pls|plz|and|just|go|now|then|steve|stevie|steven)\s+)"
+    r"(?:^|[,.!?;:]\s*|\b(?:you|u|please|pls|plz|and|just|go|now|then|steve|stevie|steven|jarvis)\s+)"
     r"play(?:er)?\b(.*)$", re.I | re.S)
 _MAX_WORDS_BEFORE = 5
 _MAX_WORDS = 12           # longer than this after "play" isn't a sound name

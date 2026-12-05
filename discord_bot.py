@@ -36,7 +36,7 @@ from state import (channel_ids, load_config, migrate_to_servers, parse_ids,  # n
                    servers, update_config)
 from voice import VoiceManager
 
-NAME_RE = re.compile(r"^\s*steve\b", re.IGNORECASE)   # must START with "steve", not just mention it
+NAME_RE = re.compile(r"^\s*(?:steve|jarvis)\b", re.IGNORECASE)   # must START with the name, not just mention it
 DISCORD_SAFE_LEN = 1900   # leave headroom under Discord's 2000-char message cap
 CODE_BLOCK_RE = re.compile(r"```(\w*)\n?(.*?)```", re.DOTALL)
 LANG_EXT = {

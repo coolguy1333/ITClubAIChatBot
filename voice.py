@@ -21,8 +21,9 @@ from pathlib import Path
 
 # Wake word: only reply to utterances that actually address Steve -
 # "steve", "hey steve", "ok steve", etc. Also catches the most common
-# Vosk mishearings of the name.
-WAKE_RE = re.compile(r"\b(hey |ok |okay )?(steve|steven|stevie)\b", re.IGNORECASE)
+# Vosk mishearings of the name. "Jarvis" works too (and its usual
+# mishearings, "jarvas" / "javis").
+WAKE_RE = re.compile(r"\b(hey |ok |okay )?(steve|steven|stevie|jarvis|jarvas|javis)\b", re.IGNORECASE)
 
 import numpy as np
 import discord

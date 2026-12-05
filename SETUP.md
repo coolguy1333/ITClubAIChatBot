@@ -79,7 +79,7 @@ key setup below (do that first).
 ### Voice / wake word
 | Field | What |
 | --- | --- |
-| `voice.requireWakeWord` | `true` (default) = Steve only replies in voice calls when someone says "steve" or "hey steve"; otherwise he just listens |
+| `voice.requireWakeWord` | `true` (default) = Steve only replies in voice calls when someone says "steve", "hey steve" or "jarvis"; otherwise he just listens |
 | `voice.energyThreshold` | mic sensitivity — raise for noisy rooms |
 | `voice.pauseThreshold` | seconds of silence that end an utterance |
 
@@ -162,7 +162,7 @@ restart.
 | DM him on Discord | just message the bot — private chat with memory |
 | Server channels | @mention him or say "steve" in a message |
 | The always-respond channel (if set) | just talk — no name or command needed |
-| Voice calls | `/join` while you're in a voice channel, say "steve" or "hey steve" before your question, `/leave` when done |
+| Voice calls | `/join` while you're in a voice channel, say "steve", "hey steve" or "jarvis" before your question, `/leave` when done |
 
 Other commands: `/help` (lists everything), `/status`, `/reset [scope]`
 (wipe his memory — everything, or just DMs / Discord channels / voice
@@ -209,7 +209,7 @@ LAN on a VM — fine at home, don't port-forward it to the internet.
 | --- | --- |
 | No AI replies ("brain unreachable") | Ollama isn't running / wrong `ollamaUrl` — `curl http://localhost:11434/api/tags` |
 | Mishears you in voice | listen to `debug_last.wav` (exactly what he heard); raise `voice.energyThreshold` for noisy mics, or `/hallucination` the junk phrase |
-| Doesn't respond in voice at all | you need to say "steve" or "hey steve" — check `voice.requireWakeWord` in the admin UI |
+| Doesn't respond in voice at all | you need to say "steve", "hey steve" or "jarvis" — check `voice.requireWakeWord` in the admin UI |
 | Slow replies | check the `[timing]` lines in the log — they name the slow stage (finalize / AI / TTS) |
 | Kicked from voice / garbled hearing | don't remove the DAVE patches in `voice.py` — Discord voice is E2EE and requires them |
 | No sound from Steve in voice | ffmpeg missing from PATH, or no Windows SAPI voice installed |
@@ -223,7 +223,7 @@ LAN on a VM — fine at home, don't port-forward it to the internet.
 
 Other behavior worth knowing: Steve auto-leaves a voice channel once every
 human has left it (no point listening to silence); wake-word matching in
-text channels requires the message to *start* with "steve" (not just
+text channels requires the message to *start* with "steve" or "jarvis" (not just
 mention it anywhere), configurable via `discord.respondToName`; and any
 channel listed in `discord.threadReplyChannelIds` gets its replies in a
 thread, with every later message in that thread auto-answered without

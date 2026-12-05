@@ -29,6 +29,7 @@ class Parse(unittest.TestCase):
             "could you play the vine boom sound effect for us": "vine boom",
             "play bruh": "bruh",
             "Steve, play sad trombone": "sad trombone",
+            "Jarvis play sad trombone": "sad trombone",
             # real transcripts that used to fall through to the AI
             "play oh you got to put some swaz on it grummet": "oh you got to put some swaz on it grummet",
             "play the sound. You got to put some swaz on it. Grummet.": "You got to put some swaz on it Grummet",
