@@ -31,7 +31,7 @@ import myinstants
 import sound_requests
 
 RECENT_SOUNDS = 8     # how many recently used sound names the AI is told to avoid
-from ai import SoundNames, log_sound
+from ai import SoundNames, chat_text, log_sound
 from state import (channel_ids, load_config, migrate_to_servers, parse_ids,  # noqa: F401
                    servers, update_config)
 from voice import VoiceManager
@@ -398,10 +398,10 @@ def create_bot(state, brain, broadcaster):
                                         "discord_chat", message.author.display_name, sounds=sounds)
             if reply:
                 if thread:
-                    await send_maybe_file(thread.send, reply)
+                    await send_maybe_file(thread.send, chat_text(reply))
                 else:
-                    await send_maybe_file(message.reply, reply, mention_author=False)
-                await show_on_stream("discord", message.author.display_name, clean, reply)
+                    await send_maybe_file(message.reply, chat_text(reply), mention_author=False)
+                await show_on_stream("discord", message.author.display_name, clean, chat_text(reply))
                 await voice_follow_up(message.guild, reply, dcfg.get("speakTextRepliesInVoice", False))
             return
 
@@ -448,11 +448,11 @@ def create_bot(state, brain, broadcaster):
 
         if thread:
             await interaction.followup.send(f"Answered in {thread.mention}", ephemeral=True)
-            await send_maybe_file(thread.send, reply)
+            await send_maybe_file(thread.send, chat_text(reply))
         else:
-            await send_maybe_file(interaction.followup.send, reply)
+            await send_maybe_file(interaction.followup.send, chat_text(reply))
 
-        await show_on_stream("discord", interaction.user.display_name, question, reply)
+        await show_on_stream("discord", interaction.user.display_name, question, chat_text(reply))
         await voice_follow_up(interaction.guild, reply, dcfg.get("speakTextRepliesInVoice", False))
 
     @bot.tree.command(name="status", description="Show Steve's status")

@@ -220,6 +220,21 @@ class Reply(str):
     sound_at = None
     sounds = ()           # every (name, index or None) to play, in order; sound/sound_at = the first
 
+    def __bool__(self):
+        # a sound-only reply ("*vine boom*" and nothing else) has no text but
+        # is still an answer: Steve plays it instead of going quiet
+        return bool(str(self)) or bool(self.sounds)
+
+
+def chat_text(reply):
+    """What to show in a text channel for `reply`: its text, or for a
+    sound-only reply the sounds it played ("🔊 vine boom")."""
+    text = str(reply or "")
+    if text:
+        return text
+    names = [name for name, _ in (getattr(reply, "sounds", ()) or ())]
+    return "🔊 " + ", ".join(names) if names else ""
+
 
 # *vine boom* - a sound written the way sound_note asks (single asterisks
 # only, so **bold** is left alone)
@@ -601,7 +616,7 @@ class Brain:
         `sounds`: soundboard sound names the AI may pick from (Steve is in
         voice); the returned Reply's .sound is the one it picked, or None."""
         reply = await asyncio.to_thread(self._ask_sync, key, prompt, sounds)
-        log_chat(key, source, user, prompt, reply or "(no reply - AI unreachable)")
+        log_chat(key, source, user, prompt, chat_text(reply) if reply else "(no reply)")
         return reply
 
     def _ask_sync(self, key, prompt, sounds=None):
@@ -652,9 +667,9 @@ class Brain:
         if ai_cfg.get("stripOffers", True):
             reply = strip_offers(reply)
         reply, placed = unmark_sounds(reply, sound_names)
-        if not reply:
-            return None
         played = bool(sounds and placed)
+        if not reply and not played:
+            return None
         # memory keeps the sounds where they played: a small model copies its
         # own earlier replies, and with the sounds stripped it soon stopped using any
         self._remember(key, prompt, with_sounds(reply, placed) if played else reply, ai_cfg)

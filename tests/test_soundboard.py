@@ -198,6 +198,25 @@ class BrainSounds(unittest.TestCase):
         self.assertEqual((reply, reply.sound), ("no cap", None))
         self.assertEqual(brain.histories["voice:1"][-1]["content"], "no cap")
 
+    def test_sound_only_reply_plays_instead_of_going_quiet(self):
+        # the 3B model often answers with just "*SLURP SLURP SLURP*"; that used to
+        # strip down to nothing and come back as None (logged "AI unreachable")
+        reply, brain, _ = self.ask("*SLURP SLURP SLURP*", ["myinstants:"])
+        self.assertTrue(reply)
+        self.assertEqual(str(reply), "")
+        self.assertEqual(reply.sounds, [("SLURP SLURP SLURP", None)])
+        self.assertEqual(ai.chat_text(reply), "🔊 SLURP SLURP SLURP")
+        self.assertEqual(brain.histories["voice:1"][-1]["content"], "*SLURP SLURP SLURP*")
+
+    def test_empty_reply_without_sounds_is_still_none(self):
+        reply, _, _ = self.ask("*makes fun of it*", ["airhorn"])
+        self.assertIsNone(reply)
+
+    def test_chat_text(self):
+        self.assertEqual(ai.chat_text(ai.Reply("hi")), "hi")
+        self.assertEqual(ai.chat_text(None), "")
+        self.assertFalse(ai.Reply(""))
+
     def test_requested_sound_is_remembered(self):
         brain = ai.Brain(_State())
         with TempConfig(lambda c: c["ai"].update(summarizeHistory=False)):

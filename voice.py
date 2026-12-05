@@ -28,6 +28,7 @@ import numpy as np
 import discord
 import discord.opus as _opus
 
+from ai import chat_text
 from state import BASE, load_config, update_config
 
 # Swallow corrupted Opus packets instead of crashing the receive thread
@@ -613,9 +614,9 @@ class VoiceManager:
         if not reply:
             await self._set_channel_status(vc.channel, "🎙️ Steve is listening")
             return
-        print(f"[voice] Steve: {reply}")
+        print(f"[voice] Steve: {chat_text(reply)}")
         await self.broadcaster.send({"type": "steve", "source": "discord",
-                                     "user": name, "question": text, "text": reply})
+                                     "user": name, "question": text, "text": chat_text(reply)})
         self.speak(vc, reply)   # also plays the soundboard sound the AI picked, at its spot
 
     # ---- TTS out ----
